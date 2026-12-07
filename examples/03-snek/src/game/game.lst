@@ -1,0 +1,10 @@
+game.c
+../../../../src/tilemap/sp_tmap_setup.c
+../../../../src/tilemap/sp_tmap_state.c
+../../../../src/tilemap/sp_tmap_text.c
+../../../../src/tilemap/sp_tmap_blank.c
+../../../../src/tilemap/sp_tmap_uint_right.c
+../../../../src/tilemap/sp_font_rom_copy.c
+../../../../src/rand/sp_shuffle_u8.c
+../../../../src/input/sp_key_wait_one_of.c
+../../../../src/palette/sp_pal_8bit_load.c

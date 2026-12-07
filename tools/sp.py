@@ -1,0 +1,1909 @@
+#!/usr/bin/env python3
+"""sp.py: the helper command line tool for this framework.
+
+It makes new projects and keeps their bank file lists (.lst) and banks.mk up
+to date. Run "sp.py --help", or read docs/tools.md.
+
+Python 3.9 or later, standard library only.
+
+To add a command: write a function that takes (args, out) and decorate it with
+@command("word", "subword", help=..., args=[...]). The parser is built from the
+registry, so nothing else needs to change.
+"""
+
+import argparse
+import difflib
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+FRAMEWORK_URL = "git@github.com:StalePixels/gitinit2gameshit.git"
+SUBMODULE_PATH = "lib/gitinit2gameshit"
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+OWN_FRAMEWORK = os.path.dirname(TOOLS_DIR)
+
+BANKS_MK = "banks.mk"
+MAIN_LST = os.path.join("src", "main.lst")
+BANKS_MK_HEADER = "# banks.mk: written by sp.py. Do not edit it by hand; run sp.py to change it.\n"
+
+BUILD_TYPES = ("nex", "dotn")
+BANK_MIN, BANK_MAX = 0, 111          # z88dk's BANK_0 to BANK_111 sections
+PAGE_MIN, PAGE_MAX = 0, 223          # the 8K halves of those banks, BANK_NN_L and BANK_NN_H
+MAIN_BANKS = (0, 2, 5)               # 16K banks that hold the main program
+DOTN_MIN_LAST_PAGE = 11              # z88dk refuses a smaller DOTN_LAST_PAGE
+CORE_VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")   # a core version: major.minor.sub-minor
+
+# Words in a doc sentence that make it a rule about where code may be linked.
+PLACEMENT_WORDS = re.compile(
+    r"main memory|not be linked|never link|must be in\b|must not be in\b|never in a bank",
+    re.IGNORECASE)
+
+
+class SpError(Exception):
+    """An error with a message for the user. main() prints it, without a traceback."""
+
+
+# ---------------------------------------------------------------------------
+# Command registry
+# ---------------------------------------------------------------------------
+
+COMMANDS = []
+
+
+def command(*words, help="", args=(), add_help=True):
+    """Register a command. `args` is a list of (flags, argparse keyword dict).
+    add_help=False leaves -h and --help to the command itself."""
+    def wrap(fn):
+        COMMANDS.append({"words": words, "help": help, "args": args, "fn": fn, "add_help": add_help})
+        return fn
+    return wrap
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="sp.py",
+        description="Helper tool for the framework: makes projects and keeps their bank lists. See docs/tools.md.")
+    parser.add_argument("-C", dest="directory", metavar="DIR",
+                        help="run as if started in DIR (the project directory, or a directory inside it)")
+    top = parser.add_subparsers(dest="cmd", metavar="COMMAND")
+    groups = {}
+    for c in COMMANDS:
+        words = c["words"]
+        if len(words) == 1:
+            p = top.add_parser(words[0], help=c["help"], description=c["help"], add_help=c["add_help"])
+        else:
+            if words[0] not in groups:
+                g = top.add_parser(words[0], help="%s commands" % words[0])
+                g.set_defaults(help_parser=g)
+                groups[words[0]] = g.add_subparsers(dest="sub", metavar="SUBCOMMAND")
+            p = groups[words[0]].add_parser(words[1], help=c["help"], description=c["help"],
+                                            add_help=c["add_help"])
+        for flags, kw in c["args"]:
+            p.add_argument(*flags, **kw)
+        p.set_defaults(handler=c["fn"])
+    return parser
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+def write_file(path, text):
+    """Write a file through a temporary file, so a failed write leaves the old file."""
+    tmp = path + ".sp-tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def read_lines(path):
+    with open(path) as f:
+        return f.read().splitlines()
+
+
+def lst_entries(path):
+    """The file names in a .lst file, without blank lines."""
+    return [l.strip() for l in read_lines(path) if l.strip()]
+
+
+def append_lst(path, entries):
+    lines = lst_entries(path) + list(entries)
+    write_file(path, "".join(l + "\n" for l in lines))
+
+
+# ---------------------------------------------------------------------------
+# The framework: its source files and the facts in docs/*.md
+# ---------------------------------------------------------------------------
+
+class Framework:
+    def __init__(self, root):
+        self.root = os.path.realpath(root)
+        src = os.path.join(self.root, "src")
+        docs = os.path.join(self.root, "docs")
+        if not os.path.isdir(src) or not os.path.isdir(docs):
+            raise SpError("%s is not a framework checkout: it has no src/ and docs/ folders" % self.root)
+        self.files = {}      # function name -> absolute path of its .c or .asm file
+        for folder in sorted(os.listdir(src)):
+            d = os.path.join(src, folder)
+            if not os.path.isdir(d):
+                continue
+            for name in sorted(os.listdir(d)):
+                stem, ext = os.path.splitext(name)
+                if stem.startswith("sp_") and ext in (".c", ".asm"):
+                    self.files[stem] = os.path.join(d, name)
+        self.calls = {}      # function name -> list of library functions it calls
+        self.main_only = set()  # functions whose doc section says "**Links in** main memory"
+        self.doc_of = {}     # function name -> doc file name
+        self.doc_lines = {}  # doc file name -> lines
+        self.sections = {}   # function name -> (first line, end line) of its section
+        for name in sorted(os.listdir(docs)):
+            if name.endswith(".md"):
+                self._read_doc(name, read_lines(os.path.join(docs, name)))
+
+    def _read_doc(self, docname, lines):
+        self.doc_lines[docname] = lines
+        current, start = None, 0
+        for i, line in enumerate(lines + ["## end"]):
+            m = re.match(r"##\s+(\S+)", line)
+            if m:
+                if current:
+                    self.sections[current] = (start, i)
+                current, start = (m.group(1) if m.group(1).startswith("sp_") else None), i
+                if current:
+                    self.doc_of[current] = docname
+                    self.calls.setdefault(current, [])
+                continue
+            if current and line.startswith("**Calls**"):
+                self.calls[current] = parse_calls(line[len("**Calls**"):])
+            if current and line.startswith("**Links in**") \
+                    and line[len("**Links in**"):].strip().lower().startswith("main memory"):
+                self.main_only.add(current)
+
+    def require(self, name):
+        if name not in self.files:
+            close = difflib.get_close_matches(name, list(self.files), n=3)
+            hint = (" Did you mean %s?" % ", ".join(close)) if close else ""
+            raise SpError("the framework has no function %s.%s" % (name, hint))
+
+    def closure(self, name):
+        """name, then every library function it calls, directly or not, once each."""
+        order, todo = [], [name]
+        while todo:
+            n = todo.pop(0)
+            if n in order:
+                continue
+            order.append(n)
+            for c in self.calls.get(n, []):
+                if c not in self.files:
+                    raise SpError("docs/%s says %s calls %s, but the framework has no file for %s"
+                                  % (self.doc_of.get(n, "?"), n, c, c))
+                todo.append(c)
+        return order
+
+    def main_section(self, name):
+        """The main-memory section an assembly file puts itself in (code_user,
+        data_user, bss_user or rodata_user), or None. Such a file links in main
+        memory whatever list names it."""
+        path = self.files.get(name, "")
+        if not path.endswith(".asm"):
+            return None
+        with open(path) as f:
+            m = MAIN_SECTION.search(f.read())
+        return m.group(1) if m else None
+
+    def main_reason(self, name):
+        """Why `name` links in main memory whatever list names it, or None: an
+        assembly file in a main-memory section, or a doc section with
+        "**Links in** main memory"."""
+        section = self.main_section(name)
+        if section:
+            return "sets SECTION %s, so it links in main memory" % section
+        if name in self.main_only:
+            return "must link in main memory (docs/%s)" % self.doc_of.get(name, "?")
+        return None
+
+    def placement_notes(self, name):
+        """Sentences in the library folder docs about where `name` may be linked:
+        the sentences that name it, and the placement sentences of its own
+        section. A folder's general rules are left to its "Rules for the caller"."""
+        own_doc = self.doc_of.get(name)
+        notes = []
+        folder_docs = set(self.doc_of.values())
+        for docname in sorted(folder_docs, key=lambda d: d != own_doc):
+            for n in self._notes_in(docname, name, docname == own_doc):
+                if n not in notes:
+                    notes.append(n)
+        return notes
+
+    def _notes_in(self, docname, name, own_doc):
+        lines = self.doc_lines[docname]
+        own = self.sections.get(name, (0, 0)) if own_doc else (0, 0)
+        mention = re.compile(r"`%s(\.c|\.asm)?`" % re.escape(name))
+        notes = []
+        in_code = False
+        list_head = None   # a "...:" line with a placement word, and the bullets under it
+        for i, line in enumerate(lines):
+            if line.startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code or not line.strip() or line.startswith("**Links in**"):
+                continue
+            text = re.sub(r"^\s*-\s*", "", line).strip()
+            nested = re.match(r"\s{2,}-\s", line) is not None
+            if not nested:
+                list_head = text if (text.endswith(":") and PLACEMENT_WORDS.search(text)) else None
+            elif list_head and mention.search(text):
+                notes.append("%s %s" % (list_head, text))
+                continue
+            inside = own[0] < i < own[1]
+            for sentence in split_sentences(text):
+                if PLACEMENT_WORDS.search(sentence) and (inside or mention.search(sentence)):
+                    if sentence not in notes and not sentence.endswith(":"):
+                        notes.append(sentence)
+        return ["docs/%s: %s" % (docname, n) for n in notes]
+
+
+MAIN_SECTION = re.compile(r"^\s*SECTION\s+((?:code|data|bss|rodata)_user)\b", re.M)
+
+
+def parse_calls(text):
+    """The library functions named in a **Calls** line. "none ..." means no calls;
+    only the first sentence names calls, later sentences are remarks."""
+    text = text.strip()
+    if text.lower().startswith("none"):
+        return []
+    first = re.split(r"\.\s", text, maxsplit=1)[0]
+    names = []
+    for n in re.findall(r"`(sp_\w+)(?:\.c|\.asm)?`", first):
+        if n not in names:
+            names.append(n)
+    return names
+
+
+def split_sentences(text):
+    return [s.strip() for s in re.split(r"(?<=[.;])\s+(?=[A-Z`])", text) if s.strip()]
+
+
+# ---------------------------------------------------------------------------
+# A project: banks.mk is the tool's record of it
+# ---------------------------------------------------------------------------
+
+class Project:
+    def __init__(self, root):
+        self.root = root
+        self.type = None
+        self.lib = None
+        self.banks = []      # 16K CODE banks: list of (name, bank number), in the order they were added
+        self.pages = []      # 8K CODE pages: list of (name, page number), in the order they were added
+        self.core = None     # the core version the project requires, (major, minor, sub-minor), or None
+
+    @staticmethod
+    def find(start):
+        d = os.path.realpath(start)
+        while True:
+            if os.path.isfile(os.path.join(d, BANKS_MK)):
+                p = Project(d)
+                p.load()
+                return p
+            parent = os.path.dirname(d)
+            if parent == d:
+                raise SpError("no project here: %s and the directories above it have no %s. "
+                              "Run sp.py inside a project, or use -C DIR." % (os.path.abspath(start), BANKS_MK))
+            d = parent
+
+    def load(self):
+        path = os.path.join(self.root, BANKS_MK)
+        values = {}
+        for line in read_lines(path):
+            m = re.match(r"(SP_\w+)\s*:=\s*(.*)$", line)
+            if m:
+                values[m.group(1)] = m.group(2).strip()
+        self.type = values.get("SP_TYPE")
+        self.lib = values.get("SP_LIB")
+        if self.type not in BUILD_TYPES or not self.lib:
+            raise SpError("%s was not written by sp.py, or was changed by hand: it needs SP_TYPE (nex or dotn) and SP_LIB"
+                          % path)
+        if values.get("SP_CORE"):
+            self.core = parse_core(values["SP_CORE"], "%s: SP_CORE" % path)
+        for name in values.get("SP_BANK_NAMES", "").split():
+            num = values.get("SP_BANK_" + name)
+            if num is None or not num.isdigit():
+                raise SpError("%s lists bank %s but gives it no number (SP_BANK_%s)" % (path, name, name))
+            self.banks.append((name, int(num)))
+        for name in values.get("SP_PAGE_NAMES", "").split():
+            num = values.get("SP_PAGE_" + name)
+            if num is None or not num.isdigit():
+                raise SpError("%s lists page %s but gives it no number (SP_PAGE_%s)" % (path, name, name))
+            self.pages.append((name, int(num)))
+
+    def framework(self):
+        return Framework(self.lib_abs())
+
+    def lib_abs(self):
+        return os.path.normpath(os.path.join(self.root, self.lib))
+
+    def bank_lst(self, name):
+        return os.path.join("src", name, name + ".lst")
+
+    def lists(self):
+        """Every file list of the project: ("main", path), then one per bank, then one per page."""
+        out = [("main", MAIN_LST)]
+        out += [(n, self.bank_lst(n)) for n, _ in self.banks]
+        out += [(n, self.bank_lst(n)) for n, _ in self.pages]
+        return out
+
+    def is_page(self, lname):
+        return lname in dict(self.pages)
+
+    def section(self, lname):
+        """The z88dk section of a bank or page list. A page is one 8K half of a
+        16K bank: BANK_NN_L for an even page, BANK_NN_H for an odd one."""
+        if self.is_page(lname):
+            p = dict(self.pages)[lname]
+            return "BANK_%d_%s" % (p >> 1, "H" if p & 1 else "L")
+        return "BANK_%d" % dict(self.banks)[lname]
+
+    def place(self, lname):
+        """Where a list's code runs, as read_map names it: "main", ("bank", n) or ("page", p)."""
+        if lname == "main":
+            return "main"
+        if self.is_page(lname):
+            return ("page", dict(self.pages)[lname])
+        return ("bank", dict(self.banks)[lname])
+
+    def dotn_last_page(self):
+        top = max([n * 2 + 1 for _, n in self.banks] + [p for _, p in self.pages], default=0)
+        return max(DOTN_MIN_LAST_PAGE, top)
+
+    def pragmas(self):
+        """The extra zcc options in SP_PRAGMAS. The linker places BANK_NN_H at
+        0xE000; an odd page's code runs at 0xC000 (sp_far8 maps it in MMU6),
+        so its section is moved there."""
+        out = []
+        if self.core:
+            major, minor, sub = self.core
+            out.append("-DSP_CORE_REQUIRED=0x%02X%02X%02X" % self.core)
+            if self.type == "nex":
+                # appmake writes this to the NEX header's required core (decimal MMmmSSS).
+                out.append("-pragma-define:CRT_CORE_VERSION=%d" % (major * 100000 + minor * 1000 + sub))
+        if self.type == "dotn":
+            out.append("-pragma-define:DOTN_LAST_PAGE=%d" % self.dotn_last_page())
+        for _, p in sorted(self.pages, key=lambda x: x[1]):
+            if p & 1:
+                out.append("-pragma-define:CRT_ORG_BANK_%d_H=0xC000" % (p >> 1))
+        return " ".join(out)
+
+    def save(self):
+        out = [BANKS_MK_HEADER, "\n"]
+        out.append("SP_TYPE := %s\n" % self.type)
+        out.append("SP_LIB := %s\n" % self.lib)
+        if self.core:
+            out.append("SP_CORE := %s\n" % core_text(self.core))
+        out.append("SP_BANK_NAMES := %s\n" % " ".join(n for n, _ in self.banks))
+        for n, num in self.banks:
+            out.append("SP_BANK_%s := %d\n" % (n, num))
+        out.append("SP_PAGE_NAMES := %s\n" % " ".join(n for n, _ in self.pages))
+        for n, num in self.pages:
+            out.append("SP_PAGE_%s := %d\n" % (n, num))
+        out.append("\n")
+        if self.type == "dotn":
+            out.append("# The dot command's page table covers every page up to the highest page of a bank or page.\n")
+        if any(p & 1 for _, p in self.pages):
+            out.append("# An odd page is linked at 0xC000, where sp_far8 runs it, not at 0xE000.\n")
+        out.append(("SP_PRAGMAS := %s" % self.pragmas()).rstrip() + "\n")
+        out.append("\n")
+        out.append("# Output settings for the bank rules; the Makefile sets them (make V=1 prints full commands).\n")
+        out.append("Q ?= @\n")
+        out.append("SAY ?= @echo\n")
+        out.append("\n")
+        out.append("# Data files placed by sp.py asset add: a change to one compiles its list again.\n")
+        for lname, _ in self.lists():
+            files = []
+            for a in self.assets(lname):
+                if a["file"] not in files:
+                    files.append(a["file"])
+            out.append("SP_ASSETS_%s := %s\n" % (lname, " ".join(files)))
+        out.append("\n")
+        out.append("# A bank is compiled only when its .lst names at least one file.\n")
+        out.append("SP_BANK_OBJS :=\n")
+        for n, num in self.banks:
+            lst = self.bank_lst(n)
+            obj = "$(TMP_DIR)/bank_%s.o" % n
+            out.append("\n# Bank %s: 16K bank %d, at 0xC000 when mapped.\n" % (n, num))
+            out.append("SP_BANK_OBJS += $(if $(strip $(shell cat %s)),%s)\n" % (lst, obj))
+            out.append("%s: $(call sp_lst_files,%s) $(SP_ASSETS_%s) $(DEPS) | dirs\n" % (obj, lst, n))
+            out.append("\t$(SAY) \"  CC    bank %s (%s)\"\n" % (n, lst))
+            out.append("\t$(Q)$(CC) $(CFLAGS) -c \\\n")
+            out.append("\t\t--codesegBANK_%d --constsegBANK_%d \\\n" % (num, num))
+            out.append("\t\t--datasegBANK_%d --bsssegBANK_%d \\\n" % (num, num))
+            out.append("\t\t@%s -o$@\n" % lst)
+        for n, p in self.pages:
+            lst = self.bank_lst(n)
+            obj = "$(TMP_DIR)/page_%s.o" % n
+            sec = self.section(n)
+            out.append("\n# Page %s: 8K page %d (%s half of 16K bank %d), at 0xC000 to 0xDFFF when mapped.\n"
+                       % (n, p, "second" if p & 1 else "first", p >> 1))
+            out.append("SP_BANK_OBJS += $(if $(strip $(shell cat %s)),%s)\n" % (lst, obj))
+            out.append("%s: $(call sp_lst_files,%s) $(SP_ASSETS_%s) $(DEPS) | dirs\n" % (obj, lst, n))
+            out.append("\t$(SAY) \"  CC    page %s (%s)\"\n" % (n, lst))
+            out.append("\t$(Q)$(CC) $(CFLAGS) -c \\\n")
+            out.append("\t\t--codeseg%s --constseg%s \\\n" % (sec, sec))
+            out.append("\t\t--dataseg%s --bssseg%s \\\n" % (sec, sec))
+            out.append("\t\t@%s -o$@\n" % lst)
+        write_file(os.path.join(self.root, BANKS_MK), "".join(out))
+
+    def list_path(self, lname):
+        return dict(self.lists())[lname]
+
+    def assets(self, lname):
+        """The assets in one list: dicts with asm (project-relative), symbol, file (project-relative)."""
+        lst = os.path.join(self.root, self.list_path(lname))
+        if not os.path.isfile(lst):
+            return []
+        found = []
+        for e in lst_entries(lst):
+            if not e.endswith(".asm"):
+                continue
+            asm = os.path.normpath(os.path.join(os.path.dirname(lst), e))
+            if not os.path.isfile(asm):
+                continue
+            with open(asm) as f:
+                head = [f.readline() for _ in range(2)]
+            m1 = re.match(r"; sp\.py asset: (.+)$", head[0].rstrip("\n"))
+            m2 = re.match(r"; symbol: (\w+)$", head[1].rstrip("\n"))
+            if m1 and m2:
+                found.append({"asm": os.path.relpath(asm, self.root), "entry": e,
+                              "file": m1.group(1), "symbol": m2.group(1)})
+        return found
+
+    def all_assets(self):
+        return [(lname, a) for lname, _ in self.lists() for a in self.assets(lname)]
+
+    def placed(self, fw):
+        """Library function name -> list name, for every library file in any list."""
+        where = {}
+        for lname, lst in self.lists():
+            path = os.path.join(self.root, lst)
+            if not os.path.isfile(path):
+                raise SpError("%s is missing. banks.mk lists it; make it again (an empty file is enough)" % lst)
+            for e in lst_entries(path):
+                stem = os.path.splitext(os.path.basename(e))[0]
+                if stem in fw.files:
+                    where.setdefault(stem, lname)
+        return where
+
+    def entry_for(self, lst, file_abs):
+        """The line for a library file in a .lst: relative to the .lst's folder."""
+        lst_dir = os.path.dirname(os.path.join(self.root, lst))
+        return os.path.relpath(file_abs, lst_dir)
+
+
+# ---------------------------------------------------------------------------
+# Rules for names and bank numbers
+# ---------------------------------------------------------------------------
+
+def parse_core(text, what="core version"):
+    """(major, minor, sub-minor) from a core version written as 3.03.03. NextReg 0x01
+    holds the major and minor numbers in 4 bits each, NextReg 0x0E the sub-minor in 8."""
+    m = CORE_VERSION.match(text.strip())
+    if not m:
+        raise SpError("%s %r is not a core version. Write it as MAJOR.MINOR.SUB, for example 3.03.03" % (what, text))
+    major, minor, sub = (int(g) for g in m.groups())
+    if major > 15 or minor > 15 or sub > 255:
+        raise SpError("%s %r is out of range: the major and minor numbers are 0 to 15, the sub-minor 0 to 255"
+                      % (what, text))
+    return (major, minor, sub)
+
+
+def core_text(core):
+    return "%d.%02d.%02d" % core
+
+
+def check_project_name(name, build_type):
+    if not re.match(r"^[A-Za-z][A-Za-z0-9_]*$", name):
+        raise SpError("project name %r: use letters, digits and _, starting with a letter" % name)
+    if build_type == "dotn" and len(name) > 8:
+        raise SpError("project name %r: a dot command name has at most 8 characters" % name)
+
+
+def check_bank_name(name):
+    if not re.match(r"^[a-z][a-z0-9_]*$", name):
+        raise SpError("bank name %r: use lower-case letters, digits and _, starting with a letter" % name)
+    if name == "main":
+        raise SpError("bank name 'main' is the main program's list (src/main.lst); choose another name")
+
+
+def bank_number_problem(build_type, n):
+    """Why bank n cannot be used by this build type, or None. NEX and dotn share
+    these rules: z88dk has BANK_0 to BANK_111 for both, and banks 0, 2 and 5 hold
+    the main program in both."""
+    if n < BANK_MIN or n > BANK_MAX:
+        return "bank %d is outside %d to %d, the banks z88dk can place code in" % (n, BANK_MIN, BANK_MAX)
+    if n in MAIN_BANKS:
+        return "bank %d holds the main program (banks 0, 2 and 5 are main memory in a %s)" % (
+            n, "NEX" if build_type == "nex" else "dot command")
+    return None
+
+
+def page_number_problem(build_type, p):
+    """Why 8K page p cannot be a CODE page for this build type, or None. A page
+    is one half of a 16K bank, so the bank rules apply to its bank."""
+    if p < PAGE_MIN or p > PAGE_MAX:
+        return "page %d is outside %d to %d, the pages z88dk can place code in" % (p, PAGE_MIN, PAGE_MAX)
+    if (p >> 1) in MAIN_BANKS:
+        return "page %d is half of bank %d, which holds the main program (banks 0, 2 and 5 are main memory in a %s)" % (
+            p, p >> 1, "NEX" if build_type == "nex" else "dot command")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Templates for sp.py new
+# ---------------------------------------------------------------------------
+
+MAKEFILE_COMMON = r"""# Makefile for {name}. This file is yours to edit; sp.py never changes it.
+# sp.py keeps banks.mk: the framework's path and the banks with their build rules.
+
+NAME := {name}
+BUILD_DIR := build
+TMP_DIR := $(BUILD_DIR)/tmp
+
+# A file list and every file it names. Paths in a .lst are relative to the .lst.
+# Defined before banks.mk: make expands a rule's prerequisites when it reads the rule.
+sp_lst_files = $(1) $(addprefix $(dir $(1)),$(shell cat $(1)))
+
+# A change to a header (the project's or the framework's), the pragmas or the build
+# files compiles everything again. SP_LIB is set in banks.mk, so DEPS uses =, not :=.
+DEPS = $(wildcard src/*.h src/*/*.h $(SP_LIB)/src/*/*.h) zpragma.inc banks.mk Makefile
+
+# banks.mk has rules of its own, so name the default target first.
+.DEFAULT_GOAL := all
+include banks.mk
+
+# z88dk runs in its Docker image. The project, and the framework when it is
+# outside the project, are mounted at the same paths as on the host.
+Z88DK_IMAGE ?= z88dk/z88dk:latest
+SP_LIB_ABS := $(abspath $(SP_LIB))
+SP_LIB_MOUNT := $(if $(filter $(CURDIR)/%,$(SP_LIB_ABS)),,-v $(SP_LIB_ABS):$(SP_LIB_ABS))
+Z88DK_RUN = docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp \
+	-v $(CURDIR):$(CURDIR) $(SP_LIB_MOUNT) -w $(1) $(Z88DK_IMAGE)
+
+# make prints one short line per step; make V=1 prints the full commands.
+ifeq ($(V),1)
+Q :=
+SAY := @true
+else
+Q := @
+SAY := @echo
+endif
+
+CC = $(call Z88DK_RUN,$(CURDIR)) zcc
+# OPT_FLAGS is empty in every build except make release, which sets the deeper
+# register allocator search. That search makes compiling much slower.
+OPT_FLAGS ?=
+CFLAGS = +zxn -vn {startup} -clib=sdcc_iy -SO3 --opt-code-size $(OPT_FLAGS) \
+	-I$(SP_LIB_ABS)/src -pragma-include:$(CURDIR)/zpragma.inc $(SP_PRAGMAS){defines}
+
+.PHONY: all release dirs clean
+all: {target}
+
+# A release build compiles everything again, with the deeper allocator search.
+release:
+	$(Q)$(MAKE) clean
+	$(Q)$(MAKE) all OPT_FLAGS=--max-allocs-per-node200000
+
+dirs:
+	$(Q)mkdir -p $(TMP_DIR)
+
+$(TMP_DIR)/main.o: $(call sp_lst_files,src/main.lst) $(SP_ASSETS_main) $(DEPS) | dirs
+	$(SAY) "  CC    main memory (src/main.lst)"
+	$(Q)$(CC) $(CFLAGS) -c @src/main.lst -o$@
+
+"""
+
+MAKEFILE_NEX = r"""# The link runs inside TMP_DIR, where appmake writes the NEX and the bank files.
+$(BUILD_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+	$(SAY) "  LINK  $@"
+	$(Q)rm -f $(TMP_DIR)/$(NAME)_*.bin
+	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \
+		-o$(NAME) -create-app -subtype=nex -Cz"--clean --fullsize --main-fence 0xC000"
+	$(Q)mv $(TMP_DIR)/$(NAME).nex $@
+
+clean:
+	rm -rf $(BUILD_DIR) zcc_opt.def
+
+.DELETE_ON_ERROR:
+"""
+
+MAKEFILE_DOTN = r"""# appmake names a dot command from the first 8 characters of -o, in capitals,
+# so the link runs inside TMP_DIR. Main memory ends below the stack (zpragma.inc).
+$(BUILD_DIR)/$(NAME): $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+	$(SAY) "  LINK  $@"
+	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \
+		-o$(NAME) -create-app -subtype=dotn -Cz"--fullsize --main-fence 0xBBD8"
+	$(Q)mv $(TMP_DIR)/$(NAME) $@
+
+clean:
+	rm -rf $(BUILD_DIR) zcc_opt.def
+
+.DELETE_ON_ERROR:
+"""
+
+ZPRAGMA_NEX = """// The stack is at the top of main memory, below the banks at 0xC000.
+#pragma output REGISTER_SP = 0xBFE0
+#pragma output CLIB_MALLOC_HEAP_SIZE = 0
+#pragma output CLIB_STDIO_HEAP_SIZE = 0
+#pragma output CLIB_EXIT_STACK_SIZE = 1
+"""
+
+ZPRAGMA_DOTN = """// Main memory is 0x8000 up to the stack; banks run at 0xC000.
+// The Makefile's --main-fence (0xBBD8) keeps 1K for the stack.
+#pragma output REGISTER_SP = 0xBFD8
+#pragma output CLIB_EXIT_STACK_SIZE = 1
+// sp.py sets DOTN_LAST_PAGE in banks.mk (SP_PRAGMAS).
+"""
+
+MAIN_C = r"""/* {name}: a first program. It draws on Layer 2 with the framework's functions.
+ * {exit_note}
+ */
+#include <stdint.h>
+
+#include "layer2/layer2.h"
+#include "draw/draw.h"
+#include "input/input.h"
+
+/* With the default palette a colour byte is RRRGGGBB. */
+static const uint8_t colours[] = {{ 0xFF, 0xFC, 0xE0, 0x1C }};
+
+int main(void)
+{{
+    uint8_t i;
+
+    /* 256x192, 8 bits per pixel. */
+    sp_l2_mode_set(SP_L2_MODE_256, 0);
+    sp_l2_256_clear(0x03);
+    for (i = 0; i < 8; ++i)
+        sp_draw_rect(16 + i * 8, 16 + i * 6, 224 - i * 16, 160 - i * 12,
+                     colours[i & 3], sp_l2_256_pixel_put);
+    sp_l2_show();
+{ending}}}
+"""
+
+MAIN_C_EMPTY_NEX = r"""/* {name} */
+
+int main(void)
+{{
+    /* A NEX has nothing to return to: it runs until the machine is reset. */
+    for (;;) {{
+    }}
+}}
+"""
+
+MAIN_C_EMPTY_DOTN = r"""/* {name} */
+
+int main(void)
+{{
+    /* Put back what the program changed before it returns (docs/getting-started.md). */
+    return 0;
+}}
+"""
+
+MAIN_END_NEX = """
+    for (;;) {
+    }
+"""
+
+MAIN_END_DOTN = """
+    sp_key_wait_one_of(" ");
+    sp_l2_hide();
+    return 0;
+"""
+
+MAIN_LIBS = {
+    "nex": ["sp_l2_mode_set", "sp_l2_256_clear", "sp_draw_rect", "sp_l2_256_pixel_put", "sp_l2_show"],
+    "dotn": ["sp_l2_mode_set", "sp_l2_256_clear", "sp_draw_rect", "sp_l2_256_pixel_put", "sp_l2_show",
+             "sp_key_wait_one_of", "sp_l2_hide"],
+}
+
+GITIGNORE = """/build/
+zcc_opt.def
+*.sp-tmp
+"""
+
+AGENTS_MD = """# {name}
+
+A {kind} for the ZX Spectrum Next, written in C for z88dk with zsdcc. It uses
+the framework at `{lib}` (the `sp_` functions).
+
+## Where to read
+
+- The framework's `README.md`, then `docs/tools.md` and `docs/getting-started.md`.
+- One doc per library folder in the framework's `docs/`. Read a folder's doc
+  before you call its functions: it gives each function's arguments, the MMU
+  slots and registers it changes, the library functions it calls, and where it
+  may be linked.
+
+## How this project is built
+
+- `Makefile` is the hand-written build. It includes `banks.mk`.
+- `banks.mk` belongs to `sp.py`. Do not edit it; run `sp.py` to change it.
+- `src/main.lst` lists the files compiled into main memory. Each bank has
+  `src/<bank>/<bank>.lst`. Paths in a `.lst` are relative to the `.lst`.
+- `make` builds `build/{output}`.
+
+## Use sp.py, not hand edits
+
+`sp.py` is `{lib}/tools/sp.py`. Run it from this directory.
+
+- `sp.py bank add NAME NUMBER` makes a 16K bank and adds it to `banks.mk`.
+  `sp.py bank add NAME PAGE --page` makes an 8K page instead.
+- `sp.py bank list` shows main memory and the banks, with their files.
+- `sp.py lib add FUNCTION BANK` adds a library function, and every library
+  function it calls, to a list. `BANK` is a bank name, a bank number, a page
+  name, or `main`. Read its warnings: they quote the doc rules about where the
+  function may be linked.
+- `sp.py core set VERSION` states the core version the project requires, for
+  example 3.03.03. A framework folder that needs a newer core stops the build.
+- `sp.py check` compiles every framework file.
+
+Your own `.c` files go in the `.lst` of the bank, or of main memory, where they
+belong. Code in a bank runs at 0xC000; call it from main memory with `sp_far16`
+or `sp_far16_ptr`. Code in a page runs at 0xC000 too; call it with `sp_far8` or
+`sp_far8_ptr` (see the framework's `docs/mem.md`).
+"""
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+@command("new", help="make a new project directory",
+         args=[(("name",), {"metavar": "NAME", "help": "project name; also the directory and the program name"}),
+               (("--dotn",), {"action": "store_true", "help": "build a dot command instead of a NEX"}),
+               (("--empty",), {"action": "store_true",
+                               "help": "an empty main() and no library files, instead of the first program"}),
+               (("--lib-path",), {"metavar": "PATH",
+                                   "help": "use this framework checkout instead of adding the framework as a git submodule"}),
+               (("--no-git",), {"action": "store_true",
+                                "help": "run no git command: copy this framework into lib/gitinit2gameshit"})])
+def cmd_new(args, out):
+    build_type = "dotn" if args.dotn else "nex"
+    name = os.path.basename(os.path.normpath(args.name))
+    check_project_name(name, build_type)
+    root = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(args.name))), name)
+    if os.path.exists(os.path.join(root, BANKS_MK)):
+        raise SpError("%s is already a project (it has %s). Nothing was changed." % (root, BANKS_MK))
+    if os.path.exists(root) and os.listdir(root):
+        raise SpError("%s exists and is not empty. Choose a new directory. Nothing was changed." % root)
+
+    if args.lib_path:
+        lib_abs = os.path.realpath(args.lib_path)
+        Framework(lib_abs)                                  # fails now if it is not a framework
+        if not os.path.isfile(os.path.join(lib_abs, "Makefile")):
+            raise SpError("%s has no Makefile, so it is not a framework checkout" % lib_abs)
+    if args.no_git and not args.lib_path:
+        fw_root = os.path.realpath(os.path.dirname(TOOLS_DIR))
+        if root == fw_root or root.startswith(fw_root + os.sep):
+            raise SpError("%s is inside the framework at %s, so --no-git cannot copy the framework into it. "
+                          "Use --lib-path. Nothing was changed." % (root, fw_root))
+    if not args.lib_path and not args.no_git and not have_git():
+        raise SpError("git is needed to add the framework as a submodule. Install git, or use --lib-path or --no-git.")
+
+    os.makedirs(os.path.join(root, "src"), exist_ok=True)
+    if args.lib_path:
+        lib = os.path.relpath(lib_abs, root)
+    elif args.no_git:
+        shutil.copytree(os.path.dirname(TOOLS_DIR), os.path.join(root, SUBMODULE_PATH),
+                        ignore=shutil.ignore_patterns(".git", ".gitmodules", ".gitignore", "build", "__pycache__"))
+        lib = SUBMODULE_PATH
+    else:
+        run_git(["init", "-q"], root)
+        run_git(["submodule", "add", FRAMEWORK_URL, SUBMODULE_PATH], root)
+        lib = SUBMODULE_PATH
+
+    project = Project(root)
+    project.type = build_type
+    project.lib = lib
+    fw = project.framework()
+
+    output = name + (".nex" if build_type == "nex" else "")
+    files = {
+        "Makefile": MAKEFILE_COMMON.format(
+            name=name,
+            startup="-startup=1" if build_type == "nex" else "-startup=30",
+            defines="" if build_type == "nex" else " -Ddotn",
+            target="$(BUILD_DIR)/$(NAME).nex" if build_type == "nex" else "$(BUILD_DIR)/$(NAME)")
+        + (MAKEFILE_NEX if build_type == "nex" else MAKEFILE_DOTN),
+        "zpragma.inc": ZPRAGMA_NEX if build_type == "nex" else ZPRAGMA_DOTN,
+        "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output,
+                                      kind="NEX program" if build_type == "nex" else "dot command"),
+        os.path.join("src", "main.c"): (MAIN_C_EMPTY_NEX if build_type == "nex" else MAIN_C_EMPTY_DOTN).format(name=name)
+        if args.empty else MAIN_C.format(
+            name=name,
+            exit_note="It runs until the machine is reset." if build_type == "nex"
+            else "It waits for SPACE, hides Layer 2 and returns to NextZXOS.",
+            ending=MAIN_END_NEX if build_type == "nex" else MAIN_END_DOTN),
+        MAIN_LST: "main.c\n",
+    }
+    if not args.no_git:
+        files[".gitignore"] = GITIGNORE
+    for rel, text in files.items():
+        write_file(os.path.join(root, rel), text)
+    project.save()
+
+    for f in ([] if args.empty else MAIN_LIBS[build_type]):
+        add_library(project, fw, f, "main", out, quiet_warnings=True)
+
+    out.append("Made %s project %s in %s" % ("NEX" if build_type == "nex" else "dot command", name, root))
+    out.append("Framework: %s%s" % (lib, " (copy)" if args.no_git and not args.lib_path
+                                     else "" if args.lib_path else " (git submodule)"))
+    out.append("Next: cd %s && make" % args.name)
+
+
+@command("bank", "add", help="make a 16K CODE bank, or with --page an 8K CODE page, and add it to banks.mk",
+         args=[(("name",), {"metavar": "NAME", "help": "bank name: the directory src/NAME and the list src/NAME/NAME.lst"}),
+               (("number",), {"metavar": "NUMBER", "help": "16K bank number, or with --page an 8K page number"}),
+               (("--page",), {"action": "store_true",
+                              "help": "make an 8K CODE page, called with sp_far8, instead of a 16K CODE bank"})])
+def cmd_bank_add(args, out):
+    project = Project.find(args.directory or ".")
+    name = args.name
+    check_bank_name(name)
+    fw = project.framework()
+    if os.path.isdir(os.path.join(fw.root, "src", name)):
+        raise SpError("bank name %r is also a framework folder (src/%s). src/main.c includes the framework "
+                      "header as \"%s/%s.h\", and a file src/%s/%s.h in this project would be found first. "
+                      "Choose another name." % (name, name, name, name, name, name))
+    if not args.number.isdigit():
+        raise SpError("bank number %r is not a number" % args.number)
+    num = int(args.number)
+    kind = "page" if args.page else "bank"
+    mine = project.pages if args.page else project.banks
+    for n, b in mine:
+        if n == name and b == num:
+            ensure_bank_files(project, name)
+            out.append("%s %s (%d) already exists. Nothing to do." % (kind.capitalize(), name, num))
+            return
+    for n, b in project.banks:
+        if n == name:
+            raise SpError("a bank named %s already exists, with number %d" % (name, b))
+        if args.page and b == num >> 1:
+            raise SpError("page %d is half of bank %d, which is already used by bank %s" % (num, b, n))
+        if not args.page and b == num:
+            raise SpError("bank %d is already used by bank %s" % (b, n))
+    for n, p in project.pages:
+        if n == name:
+            raise SpError("a page named %s already exists, with number %d" % (name, p))
+        if (args.page and p == num) or (not args.page and p >> 1 == num):
+            raise SpError("page %d%s is already used by page %s"
+                          % (p, "" if args.page else " (half of bank %d)" % num, n))
+    problem = (page_number_problem if args.page else bank_number_problem)(project.type, num)
+    if problem:
+        raise SpError(problem)
+    if os.path.exists(os.path.join(project.root, "src", name)) and \
+            not os.path.isfile(os.path.join(project.root, project.bank_lst(name))):
+        raise SpError("src/%s exists but has no %s.lst; it is not a bank. Choose another name." % (name, name))
+    ensure_bank_files(project, name)
+    mine.append((name, num))
+    project.save()
+    if args.page:
+        out.append("Added page %s: 8K page %d (%s), list %s. Its code runs at 0xC000 to 0xDFFF; "
+                   "call it with sp_far8(fn, %d)" % (name, num, project.section(name), project.bank_lst(name), num))
+    else:
+        out.append("Added bank %s: 16K bank %d, list %s" % (name, num, project.bank_lst(name)))
+    if project.type == "dotn":
+        out.append("DOTN_LAST_PAGE is now %d" % project.dotn_last_page())
+
+
+@command("bank", "remove", help="remove a bank or page from banks.mk, and its .lst",
+         args=[(("name",), {"metavar": "NAME", "help": "bank or page name"}),
+               (("--force",), {"action": "store_true",
+                               "help": "remove it even when its .lst lists files, and delete the bank's own source files that the .lst lists"})])
+def cmd_bank_remove(args, out):
+    project = Project.find(args.directory or ".")
+    names = [n for n, _ in project.banks + project.pages]
+    if args.name not in names:
+        raise SpError("no bank %s in this project. Banks and pages: %s" % (args.name, ", ".join(names) or "none"))
+    kind = "page" if project.is_page(args.name) else "bank"
+    lst_rel = project.bank_lst(args.name)
+    lst = os.path.join(project.root, lst_rel)
+    bank_dir = os.path.join(project.root, "src", args.name)
+    entries = lst_entries(lst) if os.path.isfile(lst) else []
+    if entries and not args.force:
+        raise SpError("%s still lists %d file%s. Move or remove them first (sp.py lib remove for library "
+                      "functions), or use --force. Nothing was changed."
+                      % (lst_rel, len(entries), "" if len(entries) == 1 else "s"))
+    num = dict(project.banks + project.pages)[args.name]
+    project.banks = [(n, b) for n, b in project.banks if n != args.name]
+    project.pages = [(n, p) for n, p in project.pages if n != args.name]
+    project.save()
+    out.append("Removed %s %s (%d) from banks.mk" % (kind, args.name, num))
+    deleted = []
+    if args.force:
+        for e in entries:
+            path = os.path.normpath(os.path.join(bank_dir, e))
+            if os.path.dirname(path) == bank_dir and os.path.isfile(path):
+                os.remove(path)
+                deleted.append(e)
+    if os.path.isfile(lst):
+        os.remove(lst)
+        deleted.append(os.path.basename(lst))
+    for d in deleted:
+        out.append("Deleted src/%s/%s" % (args.name, d))
+    if os.path.isdir(bank_dir):
+        left = sorted(os.listdir(bank_dir))
+        if left:
+            out.append("Left in src/%s: %s. Delete them yourself if nothing uses them." % (args.name, ", ".join(left)))
+        else:
+            os.rmdir(bank_dir)
+    if project.type == "dotn":
+        out.append("DOTN_LAST_PAGE is now %d" % project.dotn_last_page())
+
+
+def ensure_bank_files(project, name):
+    d = os.path.join(project.root, "src", name)
+    os.makedirs(d, exist_ok=True)
+    lst = os.path.join(project.root, project.bank_lst(name))
+    if not os.path.exists(lst):
+        write_file(lst, "")
+
+
+@command("bank", "list", help="show main memory, the banks and the pages, with the files in each list")
+def cmd_bank_list(args, out):
+    project = Project.find(args.directory or ".")
+    out.append("Project %s (%s), framework %s" % (os.path.basename(project.root), project.type, project.lib))
+    rows = [("main", "bank", "-", MAIN_LST)] + [(n, "bank", str(b), project.bank_lst(n)) for n, b in project.banks] \
+        + [(n, "page", str(p), project.bank_lst(n)) for n, p in project.pages]
+    for name, kind, num, lst in rows:
+        path = os.path.join(project.root, lst)
+        entries = lst_entries(path) if os.path.isfile(path) else None
+        state = "MISSING" if entries is None else ("%d file%s" % (len(entries), "" if len(entries) == 1 else "s"))
+        out.append("%-12s %s %-4s %-28s %s" % (name, kind, num, lst, state))
+        for e in entries or []:
+            out.append("    " + e)
+
+
+@command("lib", "add", help="add a library function, and every library function it calls, to a list",
+         args=[(("function",), {"metavar": "FUNCTION", "help": "library function name, for example sp_l2_256_clear"}),
+               (("bank",), {"metavar": "BANK", "help": "bank name, bank number, page name, or main"})])
+def cmd_lib_add(args, out):
+    project = Project.find(args.directory or ".")
+    fw = project.framework()
+    add_library(project, fw, args.function, args.bank, out)
+
+
+def resolve_list(project, bank):
+    if bank == "main":
+        return "main", MAIN_LST
+    for n, b in project.banks:
+        if bank == n or (bank.isdigit() and int(bank) == b):
+            return n, project.bank_lst(n)
+    for n, _ in project.pages:
+        if bank == n:
+            return n, project.bank_lst(n)
+    names = ", ".join(["main"] + ["%s (%d)" % (n, b) for n, b in project.banks]
+                      + ["%s (page %d)" % (n, p) for n, p in project.pages])
+    raise SpError("no bank %s in this project. Lists: %s. Make a bank with: sp.py bank add NAME NUMBER" % (bank, names))
+
+
+def add_library(project, fw, function, bank, out, quiet_warnings=False):
+    fw.require(function)
+    target, lst = resolve_list(project, bank)
+    needed = fw.closure(function)
+    placed = project.placed(fw)
+
+    # A function that links in main memory takes every function it calls there
+    # with it: code in main memory cannot call into a bank.
+    main_why = {}
+    for g in needed:
+        reason = fw.main_reason(g)
+        if reason:
+            main_why.setdefault(g, "%s %s" % (g, reason))
+            for c in fw.closure(g)[1:]:
+                main_why.setdefault(c, "%s is called by %s, which links in main memory" % (c, g))
+
+    # Check everything first, so an error changes nothing.
+    to_add, notes = [], []
+    for f in needed:
+        where = placed.get(f)
+        if f in main_why and where is None and target != "main":
+            to_add.append(f)
+            notes.append("%s: added to %s, not %s" % (main_why[f], MAIN_LST, lst))
+            continue
+        if where == target:
+            notes.append("%s is already in %s" % (f, target))
+        elif where == "main":
+            notes.append("%s is already in main memory, which code in every bank can call" % f)
+        elif where is not None:
+            if f == function:
+                raise SpError("%s is already in bank %s. A file can be in only one list, or the link "
+                              "finds it twice. Nothing was changed." % (f, where))
+            raise SpError("%s needs %s, which is in bank %s. Code in %s cannot call into another bank. "
+                          "Put %s in main memory instead (move its line to %s). Nothing was changed."
+                          % (needed[0], f, where, target, f, MAIN_LST))
+        else:
+            to_add.append(f)
+
+    def list_of(f):
+        return MAIN_LST if f in main_why else lst
+
+    for dest in [l for l in dict.fromkeys((lst, MAIN_LST)) if any(list_of(f) == l for f in to_add)]:
+        append_lst(os.path.join(project.root, dest),
+                   [project.entry_for(dest, fw.files[f]) for f in to_add if list_of(f) == dest])
+    for f in to_add:
+        why = "" if f == function else " (called by %s)" % function
+        out.append("Added %s to %s%s" % (f, list_of(f), why))
+    out.extend(notes)
+    if not quiet_warnings:
+        notes_for = {}   # one warning per doc sentence, with every function it is about
+        for f in to_add:
+            for note in fw.placement_notes(f):
+                notes_for.setdefault(note, []).append(f)
+        for note, fns in notes_for.items():
+            out.append("warning: %s: %s" % (", ".join(fns), note))
+        docs = []
+        for f in to_add:
+            d = fw.doc_of.get(f)
+            if d and d not in docs and any(l.startswith("## Rules for the caller") or l.startswith("Rules for the caller")
+                                           for l in fw.doc_lines[d]):
+                docs.append(d)
+        for d in docs:
+            out.append("note: read \"Rules for the caller\" in docs/%s before you choose where these files go" % d)
+
+
+@command("lib", "remove", help="remove a library function from a list; the functions it called stay",
+         args=[(("function",), {"metavar": "FUNCTION", "help": "library function name"}),
+               (("bank",), {"metavar": "BANK", "help": "bank name, bank number, page name, or main"})])
+def cmd_lib_remove(args, out):
+    project = Project.find(args.directory or ".")
+    fw = project.framework()
+    fw.require(args.function)
+    target, lst = resolve_list(project, args.bank)
+    path = os.path.join(project.root, lst)
+    lines = lst_entries(path)
+    keep = [l for l in lines if os.path.splitext(os.path.basename(l))[0] != args.function]
+    if len(keep) == len(lines):
+        where = project.placed(fw).get(args.function)
+        hint = (" It is in %s." % where) if where else ""
+        raise SpError("%s is not in %s. Nothing was changed.%s" % (args.function, lst, hint))
+    write_file(path, "".join(l + "\n" for l in keep))
+    out.append("Removed %s from %s" % (args.function, lst))
+
+    # What the remaining library entries still need, in every list.
+    placed = project.placed(fw)
+    needed_by = {}
+    for f in placed:
+        for c in fw.closure(f)[1:]:
+            needed_by.setdefault(c, []).append(f)
+    if args.function in needed_by:
+        out.append("warning: %s is still called by %s. Add it back, to main or to their list, or the link fails."
+                   % (args.function, ", ".join(sorted(needed_by[args.function]))))
+    unused = [c for c in fw.closure(args.function)[1:] if c in placed and c not in needed_by]
+    for c in unused:
+        out.append("now unused by the library: %s (in %s). Your own code may still call it; "
+                   "if not, remove it with: sp.py lib remove %s %s" % (c, placed[c], c, placed[c]))
+
+
+ASSET_ASM = """; sp.py asset: {file}
+; symbol: {symbol}
+; Written by sp.py asset add. Remove it with: sp.py asset remove {symbol} {lname}
+; {symbol} is the first byte of {file}; {symbol}_size is its length in bytes.
+
+SECTION {section}
+
+PUBLIC _{symbol}
+PUBLIC _{symbol}_size
+
+_{symbol}:
+    BINARY "{binary}"
+_{symbol}_end:
+
+_{symbol}_size:
+    defw _{symbol}_end - _{symbol}
+"""
+
+ASSET_ASM_NO_SIZE = """; sp.py asset: {file}
+; symbol: {symbol}
+; Written by sp.py asset add --no-size. Remove it with: sp.py asset remove {symbol} {lname}
+; {symbol} is the first byte of {file}. No length is stored after the data.
+
+SECTION {section}
+
+PUBLIC _{symbol}
+
+_{symbol}:
+    BINARY "{binary}"
+"""
+
+
+@command("asset", "add", help="place a data file in a bank, or in main memory, with C symbols for it",
+         args=[(("file",), {"metavar": "FILE", "help": "the data file, inside the project directory"}),
+               (("bank",), {"metavar": "BANK", "help": "bank name, bank number, page name, or main"}),
+               (("--symbol",), {"metavar": "NAME",
+                                "help": "C name for the data (default: from the file name, for example ball_spr)"}),
+               (("--no-size",), {"action": "store_true",
+                                 "help": "store no length after the data and define no NAME_size"})])
+def cmd_asset_add(args, out):
+    project = Project.find(args.directory or ".")
+    lname, lst_rel = resolve_list(project, args.bank)
+    path = os.path.realpath(args.file)
+    if not os.path.isfile(path):
+        raise SpError("no file %s" % args.file)
+    if not path.startswith(project.root + os.sep):
+        raise SpError("%s is outside the project %s. The build only sees files inside the project; "
+                      "copy the file into it first." % (args.file, project.root))
+    file_rel = os.path.relpath(path, project.root)
+    symbol = args.symbol or re.sub(r"\W", "_", os.path.basename(file_rel)).strip("_").lower()
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", symbol):
+        raise SpError("symbol %r is not a C name. Use --symbol NAME with letters, digits and _" % symbol)
+    for other_list, a in project.all_assets():
+        if a["file"] == file_rel and other_list == lname and a["symbol"] == symbol:
+            with open(os.path.join(project.root, a["asm"])) as f:
+                has_size = ("PUBLIC _%s_size" % symbol) in f.read()
+            if has_size == args.no_size:
+                raise SpError("%s is already in %s as %s, %s a size. Remove it with sp.py asset remove %s %s "
+                              "and add it again." % (file_rel, lname, symbol,
+                                                     "with" if has_size else "without", symbol, lname))
+            out.append("%s is already in %s as %s. Nothing to do." % (file_rel, lname, symbol))
+            print_externs(out, symbol, has_size)
+            return
+        if a["symbol"] == symbol:
+            raise SpError("symbol %s is already used for %s in %s. Choose another with --symbol." % (symbol, a["file"], other_list))
+    lst = os.path.join(project.root, lst_rel)
+    lst_dir = os.path.dirname(lst)
+    asm_name = "asset_%s.asm" % symbol
+    asm = os.path.join(lst_dir, asm_name)
+    if os.path.exists(asm):
+        raise SpError("%s exists and was not written for this asset. Nothing was changed." % os.path.relpath(asm, project.root))
+    section = "rodata_user" if lname == "main" else project.section(lname)
+    template = ASSET_ASM_NO_SIZE if args.no_size else ASSET_ASM
+    write_file(asm, template.format(file=file_rel, symbol=symbol, lname=lname, section=section,
+                                     binary=os.path.relpath(path, lst_dir)))
+    append_lst(lst, [asm_name])
+    project.save()
+    size = os.path.getsize(path)
+    out.append("Added %s (%d bytes) to %s as %s, in %s" % (file_rel, size, lname, symbol, os.path.relpath(asm, project.root)))
+    if project.is_page(lname):
+        out.append("The data is at 0xC000 to 0xDFFF, so code reads it only while page %s is mapped: "
+                   "from code in the page, or after sp_far8 has mapped it." % lname)
+    elif lname != "main":
+        out.append("The data is at 0xC000 or above, so code reads it only while bank %s is mapped: "
+                   "from code in the bank, or after sp_far16 has mapped it." % lname)
+    print_externs(out, symbol, not args.no_size)
+
+
+def print_externs(out, symbol, has_size):
+    out.append("C declarations:")
+    out.append("    extern const uint8_t %s[];" % symbol)
+    if has_size:
+        out.append("    extern const uint16_t %s_size;" % symbol)
+
+
+@command("asset", "remove", help="remove an asset that asset add placed; the data file stays",
+         args=[(("name",), {"metavar": "SYMBOL_OR_FILE", "help": "the asset's C symbol, or its file"}),
+               (("bank",), {"metavar": "BANK", "help": "bank name, bank number, page name, or main"})])
+def cmd_asset_remove(args, out):
+    project = Project.find(args.directory or ".")
+    lname, lst_rel = resolve_list(project, args.bank)
+    file_rel = None
+    if os.path.exists(args.name):
+        file_rel = os.path.relpath(os.path.realpath(args.name), project.root)
+    match = [a for a in project.assets(lname) if a["symbol"] == args.name or a["file"] == file_rel]
+    if not match:
+        have = ", ".join(a["symbol"] for a in project.assets(lname)) or "none"
+        raise SpError("no asset %s in %s. Assets there: %s" % (args.name, lname, have))
+    a = match[0]
+    lst = os.path.join(project.root, lst_rel)
+    write_file(lst, "".join(l + "\n" for l in lst_entries(lst) if l != a["entry"]))
+    os.remove(os.path.join(project.root, a["asm"]))
+    project.save()
+    out.append("Removed asset %s (%s) from %s, and deleted %s. %s is not changed." % (a["symbol"], a["file"], lname, a["asm"], a["file"]))
+
+
+MAP_LINE = re.compile(r"^_(\w+)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*public,[^,]*,\s*([^,]*),\s*([^,]*),")
+FAR_CALL = re.compile(r"\bsp_far(?:16|8)(?:_ptr|_u8)?\s*\(")
+DATA16_CALL = re.compile(r"\bsp_data16(?:_ptr|_u8)?\s*\(")
+NEXT_CHAR = re.compile(r"\s*(\S?)")
+
+
+def read_map(path):
+    """C name -> placement, from the public addresses in a z88dk map file:
+    "main", ("bank", n) for section BANK_n, or ("page", p) for the 8K half
+    BANK_n_L (page 2n) or BANK_n_H (page 2n + 1)."""
+    where = {}
+    for line in read_lines(path):
+        m = MAP_LINE.match(line)
+        if not m:
+            continue
+        b = re.match(r"BANK_(\d+)(?:_([LH]))?$", m.group(4).strip())
+        if not b:
+            where[m.group(1)] = "main"
+        elif b.group(2):
+            where[m.group(1)] = ("page", int(b.group(1)) * 2 + (b.group(2) == "H"))
+        else:
+            where[m.group(1)] = ("bank", int(b.group(1)))
+    return where
+
+
+def place_text(place):
+    return "%s %d" % place
+
+
+def strip_c(text):
+    """C source with comments, strings and character constants replaced by spaces; newlines kept."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j])); i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i)); i = j
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            out.append(re.sub(r"[^\n]", " ", text[i:j])); i = j
+        else:
+            out.append(c); i += 1
+    return "".join(out)
+
+
+def call_spans(code, call):
+    """(start, end) of the argument list of each call that the regex call finds."""
+    spans = []
+    for m in call.finditer(code):
+        depth, j = 0, m.end() - 1
+        while j < len(code):
+            if code[j] == "(":
+                depth += 1
+            elif code[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        spans.append((m.end(), j))
+    return spans
+
+
+def data16_fns(code):
+    """Names of the functions that the file passes as fn to sp_data16, sp_data16_ptr and
+    sp_data16_u8: the last name in the first argument, after any cast."""
+    fns = set()
+    for a, b in call_spans(code, DATA16_CALL):
+        depth, j = 0, a
+        while j < b and not (depth == 0 and code[j] == ","):
+            depth += {"(": 1, ")": -1}.get(code[j], 0)
+            j += 1
+        names = re.findall(r"[A-Za-z_]\w*", code[a:j])
+        if names:
+            fns.add(names[-1])
+    return fns
+
+
+def arg_spans(code, macros):
+    """(start, end) of each argument of a call of a macro in macros that the macro passes
+    as the code to sp_far16 or sp_far8."""
+    far = {k: v for k, v in macros.items() if v}
+    if not far:
+        return []
+    spans = []
+    for m in re.finditer(r"\b(" + "|".join(sorted(far, key=len, reverse=True)) + r")\s*\(", code):
+        idx, depth, j, start = 0, 1, m.end(), m.end()
+        while j < len(code) and depth:
+            ch = code[j]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            if depth == 0 or (depth == 1 and ch == ","):
+                if idx in far[m.group(1)]:
+                    spans.append((start, j))
+                idx += 1
+                start = j + 1
+            j += 1
+    return spans
+
+
+def references(path, macros=None, macro_lines=None):
+    """(line, name) for every identifier used inside a brace block of a C file, except:
+    extern declarations; the arguments of sp_far16, sp_far8 and their _ptr and _u8 forms;
+    in a function that the file passes to sp_data16, sp_data16_ptr or sp_data16_u8, every
+    name that is not called; the address of an array that the file declares extern
+    with [], that is its name with no [ after it and no * before it; and a call by name
+    of a function-like macro on a line that macro_lines (from macro_names) gives it."""
+    with open(path, errors="replace") as f:
+        raw = strip_c(f.read())
+    code = re.sub(r"^[ \t]*#.*$", lambda m: " " * len(m.group(0)), raw, flags=re.M)   # preprocessor lines
+    spans = call_spans(code, FAR_CALL) + arg_spans(code, macros or {})
+    # a macro counts only where it is called by name, on a line where it is defined
+    macro_lines = macro_lines or {}
+    windowed = data16_fns(code)
+    arrays = set()
+    depth, line, refs = 0, 1, []
+    statement_extern = False
+    candidate = func = None        # the first name before a "(" in a file level statement; the function being read
+    for t in re.finditer(r"[A-Za-z_]\w*|[{}\n;=]", code):
+        tok = t.group(0)
+        after = NEXT_CHAR.match(code, t.end()).group(1)
+        i = t.start() - 1
+        while i >= 0 and code[i].isspace():
+            i -= 1
+        before = code[i] if i >= 0 else ""
+        if tok == "\n":
+            line += 1
+        elif tok == "{":
+            if depth == 0:
+                func = candidate
+            depth += 1
+        elif tok == "}":
+            depth = max(0, depth - 1)
+            if depth == 0:
+                func = candidate = None
+        elif tok in ";=":
+            if tok == ";":
+                statement_extern = False
+            if depth == 0:
+                candidate = None
+        elif tok == "extern":
+            statement_extern = True
+        elif statement_extern:
+            if after == "[":
+                arrays.add(tok)
+        elif depth == 0:
+            if after == "(" and candidate is None:
+                candidate = tok
+        elif any(a <= t.start() < b for a, b in spans):
+            continue
+        elif after != "(" and func in windowed:
+            continue
+        elif tok in arrays and after != "[" and before != "*":
+            continue
+        elif after == "(" and any(a < line <= b for a, b in macro_lines.get(tok, ())):
+            continue
+        elif before == "." or (before == ">" and i > 0 and code[i - 1] == "-"):
+            continue        # a struct member
+        else:
+            refs.append((line, tok))
+    defined = set(re.findall(r"^[A-Za-z_][^;{}=()]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:__\w+\s*)*\{", code, flags=re.M))
+    defined |= set(re.findall(r"^static\b[^;(]*?\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*(?:=|;)", code, flags=re.M))
+    return [(l, n) for l, n in refs if n not in defined]
+
+
+def strip_comments(text):
+    """C source with comments replaced by spaces; newlines, strings and character constants kept."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j])); i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i)); i = j
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            out.append(text[i:j]); i = j
+        else:
+            out.append(c); i += 1
+    return "".join(out)
+
+
+def directives(path, cache):
+    """The preprocessor lines of a file: (line, word, rest), comments removed and lines
+    continued with a backslash joined, line being where the directive starts."""
+    if path not in cache:
+        with open(path, errors="replace") as fh:
+            lines = strip_comments(fh.read()).split("\n")
+        found, i = [], 0
+        while i < len(lines):
+            first, text = i + 1, lines[i]
+            while text.endswith("\\") and i + 1 < len(lines):
+                i += 1
+                text = text[:-1] + " " + lines[i]
+            m = re.match(r"[ \t]*#[ \t]*([A-Za-z_]\w*)(.*)", text)
+            if m:
+                found.append((first, m.group(1), m.group(2).strip()))
+            i += 1
+        cache[path] = found
+    return cache[path]
+
+
+PP_TOKEN = re.compile(r"\s*(?:(0[xX][0-9a-fA-F]+|[0-9]+)[uUlL]*|([A-Za-z_]\w*)|(<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%<>!~&|^?:(),]))")
+PP_BINARY = {"*": 10, "/": 10, "%": 10, "+": 9, "-": 9, "<<": 8, ">>": 8, "<": 7, ">": 7, "<=": 7,
+             ">=": 7, "==": 6, "!=": 6, "&": 5, "^": 4, "|": 3, "&&": 2, "||": 1}
+
+
+def pp_tokens(text, where):
+    toks, i = [], 0
+    while i < len(text):
+        m = PP_TOKEN.match(text, i)
+        if not m:
+            if text[i:].strip() == "":
+                break
+            raise SpError("%s: the audit cannot read this #if: %s" % (where, text))
+        toks.append(("n", int(m.group(1), 0) if not re.fullmatch(r"0[0-7]+", m.group(1)) else int(m.group(1), 8))
+                    if m.group(1) else ("i", m.group(2)) if m.group(2) else ("o", m.group(3)))
+        i = m.end()
+    return toks
+
+
+def pp_expand(toks, objs, funcs, where, hidden=frozenset()):
+    """toks with defined NAME and defined(NAME) worked out and object-like macros
+    replaced by their bodies, as the preprocessor does for #if."""
+    out, i = [], 0
+    while i < len(toks):
+        kind, val = toks[i]
+        if kind == "i" and val == "defined":
+            if i + 1 < len(toks) and toks[i + 1] == ("o", "("):
+                if i + 3 >= len(toks) or toks[i + 2][0] != "i" or toks[i + 3] != ("o", ")"):
+                    raise SpError("%s: the audit cannot read this #if" % where)
+                name, i = toks[i + 2][1], i + 4
+            elif i + 1 < len(toks) and toks[i + 1][0] == "i":
+                name, i = toks[i + 1][1], i + 2
+            else:
+                raise SpError("%s: the audit cannot read this #if" % where)
+            out.append(("n", 1 if name in objs or name in funcs else 0))
+            continue
+        if kind == "i" and val in objs and val not in hidden:
+            out.extend(pp_expand(pp_tokens(objs[val], where), objs, funcs, where, hidden | {val}))
+        elif kind == "i" and val in funcs and i + 1 < len(toks) and toks[i + 1] == ("o", "("):
+            raise SpError("%s: the audit cannot evaluate a function-like macro in #if" % where)
+        elif kind == "i":
+            out.append(("n", 0))        # a name that is not a macro is 0
+        else:
+            out.append((kind, val))
+        i += 1
+    return out
+
+
+def pp_eval(text, objs, funcs, where):
+    """The value of the #if or #elif expression text, as a C preprocessor works it out."""
+    toks = pp_expand(pp_tokens(text, where), objs, funcs, where)
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else ("e", None)
+
+    def take(op=None):
+        t = peek()
+        if op is not None and t != ("o", op):
+            raise SpError("%s: the audit cannot read this #if: %s" % (where, text))
+        pos[0] += 1
+        return t
+
+    def unary():
+        kind, val = take()
+        if kind == "n":
+            return val
+        if (kind, val) == ("o", "("):
+            v = cond()
+            take(")")
+            return v
+        if kind == "o" and val in "!~-+":
+            v = unary()
+            return {"!": int(not v), "~": ~v, "-": -v, "+": v}[val]
+        raise SpError("%s: the audit cannot read this #if: %s" % (where, text))
+
+    def binary(level):
+        left = unary()
+        while True:
+            kind, op = peek()
+            if kind != "o" or PP_BINARY.get(op, 0) < level:
+                return left
+            take()
+            right = binary(PP_BINARY[op] + 1)
+            if op in "/%" and right == 0:
+                raise SpError("%s: division by 0 in #if" % where)
+            if op == "/":
+                left = abs(left) // abs(right) * (1 if (left < 0) == (right < 0) else -1)
+            elif op == "%":
+                left = left - right * (abs(left) // abs(right) * (1 if (left < 0) == (right < 0) else -1))
+            else:
+                left = {"*": lambda a, b: a * b, "+": lambda a, b: a + b, "-": lambda a, b: a - b,
+                        "<<": lambda a, b: a << b, ">>": lambda a, b: a >> b,
+                        "<": lambda a, b: int(a < b), ">": lambda a, b: int(a > b),
+                        "<=": lambda a, b: int(a <= b), ">=": lambda a, b: int(a >= b),
+                        "==": lambda a, b: int(a == b), "!=": lambda a, b: int(a != b),
+                        "&": lambda a, b: a & b, "^": lambda a, b: a ^ b, "|": lambda a, b: a | b,
+                        "&&": lambda a, b: int(bool(a) and bool(b)),
+                        "||": lambda a, b: int(bool(a) or bool(b))}[op](left, right)
+
+    def cond():
+        c = binary(1)
+        if peek() == ("o", "?"):
+            take()
+            a = cond()
+            take(":")
+            b = cond()
+            return a if c else b
+        return c
+
+    v = cond()
+    if pos[0] != len(toks):
+        raise SpError("%s: the audit cannot read this #if: %s" % (where, text))
+    return v
+
+
+def parse_defines(items):
+    """{name: value} from -D arguments in the compiler's form NAME or NAME=VALUE."""
+    defs = {}
+    for d in items or []:
+        name, _, value = d.partition("=")
+        if not re.fullmatch(r"[A-Za-z_]\w*", name):
+            raise SpError("-D %s: not a macro name" % d)
+        defs[name] = value if "=" in d else "1"
+    return defs
+
+
+def macro_names(path, include_dirs, cache, defines=None):
+    """The function-like macros in force in the C file path, as the preprocessor sees them
+    with the defines given (as with -D): the file is read in order, and each file it
+    includes with #include "..." where the #include is, searched for beside the including
+    file, then in include_dirs. #if, #ifdef, #ifndef, #elif and #else are worked out, so a
+    #define, #undef or #include that the preprocessor removes does not count. Returns
+    ({name: the indexes of the parameters that the macro passes as the code to sp_far16
+    or sp_far8}, {name: [(first, last), ...]}), the second being the lines of path where
+    the name is a function-like macro."""
+    top = os.path.abspath(path)
+    objs, funcs = dict(defines or {}), {}
+    far_of, spans, opened = {}, {}, {}
+    once = set()
+
+    def walk(f, depth, at):
+        if depth > 64:
+            raise SpError("%s: #include nested more than 64 deep" % f)
+        stack = []                  # (parent live, a branch was taken, this branch live)
+        live = True
+        for line, word, rest in directives(f, cache):
+            here = line if f == top else at
+            where = "%s:%d" % (f, line)
+            if word in ("if", "ifdef", "ifndef"):
+                if live:
+                    if word == "if":
+                        v = bool(pp_eval(rest, objs, funcs, where))
+                    else:
+                        name = rest.split()[0] if rest.split() else ""
+                        v = (name in objs or name in funcs) == (word == "ifdef")
+                else:
+                    v = False
+                stack.append((live, v))
+                live = live and v
+            elif word == "elif":
+                if not stack:
+                    continue
+                parent, taken = stack[-1]
+                v = parent and not taken and bool(pp_eval(rest, objs, funcs, where))
+                stack[-1] = (parent, taken or v)
+                live = v
+            elif word == "else":
+                if not stack:
+                    continue
+                parent, taken = stack[-1]
+                live = parent and not taken
+                stack[-1] = (parent, True)
+            elif word == "endif":
+                if stack:
+                    live = stack.pop()[0]
+            elif not live:
+                continue
+            elif word == "define":
+                m = re.match(r"([A-Za-z_]\w*)(\()?", rest)
+                if not m:
+                    continue
+                name = m.group(1)
+                close(name, here)
+                if m.group(2):
+                    pm = re.match(r"[A-Za-z_]\w*\(([^)]*)\)(.*)", rest)
+                    params = [x.strip() for x in pm.group(1).split(",")]
+                    far = set()
+                    for c in re.finditer(r"\bsp_far(?:16|8)(?:_ptr|_u8)?\s*\(\s*([A-Za-z_]\w*)\s*,", pm.group(2)):
+                        if c.group(1) in params:
+                            far.add(params.index(c.group(1)))
+                    funcs[name] = far
+                    objs.pop(name, None)
+                    far_of.setdefault(name, set()).update(far)
+                    opened[name] = here
+                else:
+                    objs[name] = rest[m.end():].strip()
+            elif word == "undef":
+                name = rest.split()[0] if rest.split() else ""
+                close(name, here)
+                objs.pop(name, None)
+            elif word == "pragma" and rest.split()[:1] == ["once"]:
+                once.add(f)
+            elif word == "include":
+                m = re.match(r'"([^"]+)"', rest)
+                if not m:
+                    continue
+                for d in [os.path.dirname(f)] + list(include_dirs):
+                    cand = os.path.abspath(os.path.join(d, m.group(1)))
+                    if os.path.isfile(cand):
+                        if cand not in once:
+                            walk(cand, depth + 1, here)
+                        break
+
+    def close(name, line):
+        if name in funcs:
+            del funcs[name]
+            spans.setdefault(name, []).append((opened.pop(name), line))
+
+    walk(top, 0, 0)
+    for name in list(funcs):
+        close(name, float("inf"))
+    return far_of, spans
+
+
+# ---------------------------------------------------------------------------
+# core
+# ---------------------------------------------------------------------------
+
+@command("core", "set", help="state the core version that the project requires (docs/tools.md)",
+         args=[(("version",), {"metavar": "VERSION", "help": "core version, for example 3.03.03"})])
+def cmd_core_set(args, out):
+    project = Project.find(args.directory or ".")
+    project.core = parse_core(args.version)
+    project.save()
+    out.append("The project requires core %s: SP_CORE_REQUIRED is 0x%02X%02X%02X"
+               % ((core_text(project.core),) + project.core))
+    if project.type == "nex":
+        out.append("The NEX header asks .nexload for core %s or newer" % core_text(project.core))
+
+
+@command("core", "clear", help="remove the project's core version setting")
+def cmd_core_clear(args, out):
+    project = Project.find(args.directory or ".")
+    if project.core is None:
+        out.append("The project states no core version. Nothing to do.")
+        return
+    project.core = None
+    project.save()
+    out.append("The project states no core version now")
+
+
+@command("core", "show", help="show the core version that the project requires")
+def cmd_core_show(args, out):
+    project = Project.find(args.directory or ".")
+    if project.core is None:
+        out.append("The project states no core version")
+    else:
+        out.append("The project requires core %s (SP_CORE_REQUIRED 0x%02X%02X%02X)"
+                   % ((core_text(project.core),) + project.core))
+
+
+# ---------------------------------------------------------------------------
+# nex append
+# ---------------------------------------------------------------------------
+
+NEX_FILE_HANDLE_ADDR = 140      # NEX header: 16-bit address where .nexload stores the open file's handle
+NEX_TRAILER_MAGIC = b"NXAD"
+
+
+@command("nex", "append",
+         help="append a data file to a NEX, so the program can read it from its own open NEX file (docs/file.md)",
+         args=[(("nex",), {"metavar": "NEX", "help": "the NEX file that the linker wrote"}),
+               (("data",), {"metavar": "DATA", "help": "the file to append"}),
+               (("output",), {"metavar": "OUTPUT", "help": "the NEX to write; it can be neither of the other two files"})])
+def cmd_nex_append(args, out):
+    with open(args.nex, "rb") as f:
+        nex = f.read()
+    with open(args.data, "rb") as f:
+        data = f.read()
+    if nex[:4] != b"Next" or len(nex) < 512:
+        raise SpError("%s is not a NEX file" % args.nex)
+    handle = int.from_bytes(nex[NEX_FILE_HANDLE_ADDR:NEX_FILE_HANDLE_ADDR + 2], "little")
+    if nex[4:8] >= b"V1.2" and 0 < handle < 0x4000:
+        raise SpError("%s has the file handle address 0x%04X. .nexload puts the handle in register C for an "
+                      "address below 0x4000, so the program gets none. The address must be 0x4000 to 0xFFFF" % (args.nex, handle))
+    if nex[4:8] < b"V1.2" or nex[NEX_FILE_HANDLE_ADDR:NEX_FILE_HANDLE_ADDR + 2] == b"\0\0":
+        raise SpError("%s has no file handle address in its header: .nexload would close the file. "
+                      "Link src/file/sp_nex_fd.asm in main memory; it defines __z_fd_nex, the symbol "
+                      "that appmake looks for" % args.nex)
+    if nex[-4:] == NEX_TRAILER_MAGIC:
+        raise SpError("%s already has appended data" % args.nex)
+    for other in (args.nex, args.data):
+        if os.path.abspath(args.output) == os.path.abspath(other):
+            raise SpError("the output must be a different file from %s" % other)
+    tmp = args.output + ".sp-tmp"
+    with open(tmp, "wb") as f:
+        f.write(nex)
+        f.write(data)
+        f.write(len(nex).to_bytes(4, "little") + NEX_TRAILER_MAGIC)
+    os.replace(tmp, args.output)
+    out.append("wrote %s: NEX %d bytes, data at offset %d, %d bytes" % (args.output, len(nex), len(nex), len(data)))
+
+
+@command("audit", help="report code in one bank that uses a function or data linked in another bank (run make first)",
+         args=[(("-D",), {"dest": "defines", "action": "append", "metavar": "NAME[=VALUE]",
+                          "help": "a macro that the compiler defines, as with zcc -D; give each one the build passes"}),
+               (("--map",), {"dest": "maps", "action": "append", "metavar": "FILE",
+                             "help": "the link map to read; default every .map in build/tmp/ and build/tmp-*/"})])
+def cmd_audit(args, out):
+    project = Project.find(args.directory or ".")
+    build = os.path.join(project.root, "build")
+    defines = parse_defines(args.defines)
+    maps = []
+    for m in args.maps or []:
+        if not os.path.isfile(m):
+            raise SpError("--map %s: no such file. Run make first." % m)
+        maps.append(m)
+    if not args.maps and os.path.isdir(build):
+        for d in sorted(os.listdir(build)):
+            if d == "tmp" or d.startswith("tmp-"):
+                folder = os.path.join(build, d)
+                maps.extend(os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".map"))
+    if not maps:
+        raise SpError("no link map in build/tmp/. Run make first: the audit reads where the linker placed each name.")
+    newest_src = 0.0
+    findings, files = [], 0
+    include_dirs = [os.path.join(project.root, "src"), os.path.join(project.lib_abs(), "src")]
+    macro_cache = {}
+    done = set()                # lists already audited, with the first map that links them
+    for map_path in maps:
+        where = read_map(map_path)
+        linked = set(where.values())
+        for lname, lst_rel in project.lists():
+            caller = project.place(lname)
+            if lname in done:
+                continue
+            if caller != "main" and caller not in linked:
+                continue        # a bank that this map does not link, such as a debug-only bank
+            done.add(lname)
+            lst = os.path.join(project.root, lst_rel)
+            if not os.path.isfile(lst):
+                continue
+            for e in lst_entries(lst):
+                path = os.path.normpath(os.path.join(os.path.dirname(lst), e))
+                if not path.endswith(".c") or not os.path.isfile(path):
+                    continue
+                files += 1
+                newest_src = max(newest_src, os.path.getmtime(path))
+                seen = set()
+                macros, spans = macro_names(path, include_dirs, macro_cache, defines)
+                for line, name in references(path, macros, spans):
+                    place = where.get(name)
+                    if place is None or place == "main" or place == caller or (line, name) in seen:
+                        continue
+                    seen.add((line, name))
+                    findings.append("%s:%d: %s uses %s, which is in %s"
+                                    % (os.path.relpath(path, project.root), line,
+                                       "main memory" if caller == "main" else "%s %s (%d)" % (caller[0], lname, caller[1]),
+                                       name, place_text(place)))
+        if os.path.getmtime(map_path) < newest_src:
+            out.append("warning: %s is older than a source file. Run make, then audit again." % os.path.relpath(map_path, project.root))
+    skipped = [lname for lname, _ in project.lists() if lname not in done]
+    out.extend(findings)
+    if findings:
+        raise SpError("%d use%s of a name in another bank. Call bank code from main memory with sp_far16 or "
+                      "sp_far16_ptr, and page code with sp_far8 or sp_far8_ptr. Read bank data in a function "
+                      "that sp_data16 calls. Or move the name to main memory or to the caller's bank."
+                      % (len(findings), "" if len(findings) == 1 else "s"))
+    out.append("audit: %d C files, no use of a name in another bank (maps: %s)"
+               % (files, ", ".join(os.path.relpath(m, project.root) for m in maps)))
+    if skipped:
+        out.append("not audited, linked in no map: %s" % ", ".join(skipped))
+
+
+@command("check", help="run the framework's make check (compiles every library file)",
+         args=[(("folders",), {"nargs": "*", "metavar": "FOLDER",
+                               "help": "library folders to check, for example layer2; default all"})])
+def cmd_check(args, out):
+    try:
+        root = Project.find(args.directory or ".").lib_abs()
+    except SpError:
+        root = OWN_FRAMEWORK
+    fw = Framework(root)
+    cmd = ["make", "-C", fw.root, "check"]
+    if args.folders:
+        dirs = []
+        for f in args.folders:
+            if not os.path.isdir(os.path.join(fw.root, "src", f)):
+                raise SpError("the framework has no folder src/%s" % f)
+            dirs.append("src/" + f)
+        cmd.append("DIRS=" + " ".join(dirs))
+    print(" ".join(cmd), flush=True)
+    try:
+        code = subprocess.call(cmd)
+    except FileNotFoundError:
+        raise SpError("make was not found. Install make, then run sp.py check again.")
+    if code != 0:
+        raise SpError("make check failed (exit code %d). The lines starting FAILED name the files." % code)
+    out.append("make check passed")
+
+
+@command("gfx", help="graphics conversion commands (docs/gfx.md); \"sp.py gfx --help\" lists them",
+         args=[(("rest",), {"nargs": argparse.REMAINDER, "metavar": "ARGS"})], add_help=False)
+def cmd_gfx(args, out):
+    """Hands its arguments to sp_gfx.main(argv), from sp_gfx.py beside sp.py."""
+    if not os.path.isfile(os.path.join(TOOLS_DIR, "sp_gfx.py")):
+        raise SpError("the gfx commands are not installed: %s has no sp_gfx.py" % TOOLS_DIR)
+    if TOOLS_DIR not in sys.path:
+        sys.path.insert(0, TOOLS_DIR)
+    sys.dont_write_bytecode = True      # no __pycache__ folder in the framework's tools/
+    import sp_gfx
+    code = sp_gfx.main(list(args.rest))
+    if code:
+        raise SpGfxExit(code)
+
+
+class SpGfxExit(Exception):
+    """sp_gfx.main returned a non-zero exit code; sp_gfx has printed its own message."""
+
+
+# ---------------------------------------------------------------------------
+# git
+# ---------------------------------------------------------------------------
+
+def have_git():
+    try:
+        subprocess.run(["git", "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        return True
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
+def run_git(argv, cwd):
+    r = subprocess.run(["git"] + argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       universal_newlines=True)
+    if r.returncode != 0:
+        raise SpError("git %s failed in %s:\n%s" % (" ".join(argv), cwd, r.stdout.strip()))
+
+
+# ---------------------------------------------------------------------------
+
+def main(argv=None):
+    parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Everything after "gfx" belongs to sp_gfx, options such as --help included.
+    i = 2 if argv[:1] == ["-C"] else 0
+    passthrough = None
+    if argv[i:i + 1] == ["gfx"]:
+        argv, passthrough = argv[:i + 1], argv[i + 1:]
+    args = parser.parse_args(argv)
+    if passthrough is not None:
+        args.rest = passthrough
+    if not getattr(args, "handler", None):
+        getattr(args, "help_parser", parser).print_help()
+        return 2
+    out = []
+    try:
+        if args.directory and args.handler is cmd_new:
+            args.name = os.path.join(args.directory, args.name)
+        args.handler(args, out)
+    except SpGfxExit as e:
+        for line in out:
+            print(line)
+        sys.stdout.flush()
+        return int(str(e)) if str(e).lstrip("-").isdigit() else 1
+    except SpError as e:
+        for line in out:
+            print(line)
+        sys.stdout.flush()
+        print("sp.py: error: %s" % e, file=sys.stderr)
+        return 1
+    except OSError as e:
+        for line in out:
+            print(line)
+        sys.stdout.flush()
+        print("sp.py: error: %s" % e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("sp.py: stopped", file=sys.stderr)
+        return 130
+    for line in out:
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

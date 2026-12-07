@@ -1,0 +1,276 @@
+# input
+
+Kempston mouse, joysticks and keyboard.
+
+```c
+#include "input/input.h"
+```
+
+Compile with `-I` pointing at this repo's `src/` folder.
+
+Hardware: the Kempston mouse ports 0xFBDF (X), 0xFFDF (Y) and 0xFADF (buttons); the joystick ports 0x1F and 0x37. The keyboard goes through z88dk's `in_inkey` and `in_wait_nokey`.
+
+The mouse is read straight from its ports, not through z88dk's mouse driver. Each port gives an 8-bit count that wraps, so the movement since the last read is the signed 8-bit difference of two reads. This needs no driver state and no re-centring, and the caller owns all the state in a `sp_mouse_t`.
+
+MMU slots: no function here changes an MMU slot.
+
+## Checks and the caller
+
+`sp_mouse_read` and the `sp_mouse_*_update` functions check the movement of each read against the `SP_MOUSE_*` limits and clamp the position to the area on every read after the first, so the caller can use `m->x` and `m->y` as screen positions without a check of its own. They do not check `width` and `height`, and they do not clamp the start position on the first call. No function checks its pointer.
+
+Keyboard:
+
+- `sp_key_edge` and `sp_key_wait_one_of` report a key when it goes down. Neither reports a key that stays down. To read keys that are held, for example direction keys in a game, call z88dk's `in_inkey` each frame: it returns the ASCII code of the one key that is down (lower case for a plain letter key), or 0 when no key or more than one key is down. Declare it with `#include <input.h>`.
+- z88dk's `<input.h>` and this library's `"input/input.h"` have the same file name. They do not clash while the library is included as `"input/input.h"` and the include path points at this repo's `src/` folder, not at `src/input/`.
+
+
+Macros and types:
+
+- `SP_MOUSE_RIGHT` (0x01), `SP_MOUSE_LEFT` (0x02), `SP_MOUSE_MIDDLE` (0x04): button bits, 1 = down. Port 0xFADF gives the same bits active low (0 = down), and `sp_mouse_buttons_update` inverts them. NextReg 0x0A bit 3 swaps left and right.
+- `SP_MOUSE_DX_MIN` (-78), `SP_MOUSE_DX_MAX` (79), `SP_MOUSE_DY_MIN` (-79), `SP_MOUSE_DY_MAX` (79): the movement per read, in port counts, that `sp_mouse_read` accepts on each axis. Y is in port counts, which go up when the mouse moves up.
+- `SP_JOY_RIGHT` (0x01), `SP_JOY_LEFT` (0x02), `SP_JOY_DOWN` (0x04), `SP_JOY_UP` (0x08), `SP_JOY_FIRE1` (0x10), `SP_JOY_FIRE2` (0x20), `SP_JOY_MD_A` (0x40), `SP_JOY_MD_START` (0x80): the bits of a joystick port, 1 = down. Fire 1 is B on an MD pad and button 1 on a Master System pad; fire 2 is C and button 2. A and Start read only in the MD modes. `SP_JOY_DIRS` (0x0F) is the four directions.
+- `SP_JOY_MODE_1(nr05)`, `SP_JOY_MODE_2(nr05)`: the 3-bit mode of joystick 1 and joystick 2, from a value of NextReg 0x05. `SP_JOY_KEMPSTON1` (1) and `SP_JOY_MD1` (5) read port 0x1F; `SP_JOY_KEMPSTON2` (4) and `SP_JOY_MD2` (6) read port 0x37. The other modes (Sinclair, Cursor, user-defined keys) give key presses, not a port.
+- `sp_mouse_t`:
+
+```c
+typedef struct {
+    int16_t x;        /* position, 0 to width-1 */
+    int16_t y;        /* position, 0 to height-1, 0 at the top */
+    uint8_t raw_x;    /* last port values; set by the first read */
+    uint8_t raw_y;
+    uint8_t primed;   /* 0 until the first read */
+    uint8_t held;     /* buttons down now */
+    uint8_t pressed;  /* buttons that went down at the last update */
+    uint8_t released; /* buttons that went up at the last update */
+} sp_mouse_t;
+```
+
+## sp_mouse_read
+
+```c
+uint8_t sp_mouse_read(sp_mouse_t *m, int16_t width, int16_t height) __preserves_regs(iyl,iyh) __z88dk_callee;
+```
+
+Moves `m->x` and `m->y` by the mouse movement since the last read, and clamps them to the area the caller gives. Moving the mouse up decreases `y`. The first call on a new `sp_mouse_t` only records the port values. Each axis is checked on its own. When the X movement is outside `SP_MOUSE_DX_MIN` to `SP_MOUSE_DX_MAX`, X does not move, and Y still moves. When the Y movement in port counts is outside `SP_MOUSE_DY_MIN` to `SP_MOUSE_DY_MAX`, Y does not move, and X still moves. The port values are recorded either way, so the next read measures from them. The movement is the signed 8-bit difference of two reads, so a counter that wraps between reads gives the real movement.
+
+**Arguments**
+
+- `m`: caller state. Zero it and set `x` and `y` to the start position before the first call.
+- `width`: 1 to 32767. `x` is clamped to 0 to `width - 1`. Not checked: with 0 or less, `x` becomes `width - 1`, which is negative.
+- `height`: 1 to 32767. `y` is clamped to 0 to `height - 1`. Not checked in the same way.
+
+**Returns** 1 if `x` or `y` changed, else 0.
+
+**Changes** nothing outside `m`.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags can change.
+
+The function is assembly. `sp_mouse_read.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_mouse_buttons_update
+
+```c
+uint8_t sp_mouse_buttons_update(sp_mouse_t *m) __preserves_regs(d,e,iyl,iyh) __z88dk_fastcall;
+```
+
+Reads the buttons from port 0xFADF, where a button that is down reads 0, and stores them in `m->held` with 1 = down. It sets `m->pressed` and `m->released` to the buttons that went down or up since the last update.
+
+**Arguments**
+
+- `m`: caller state, as for `sp_mouse_read`.
+
+**Returns** `m->held`, a mix of the `SP_MOUSE_*` bits.
+
+**Changes** nothing outside `m`.
+
+**Keeps** DE, IX and IY. A, BC, HL and the flags can change.
+
+The function is assembly. `sp_mouse_buttons_update.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_mouse_update
+
+```c
+uint8_t sp_mouse_update(sp_mouse_t *m, int16_t width, int16_t height) __preserves_regs(iyl,iyh) __z88dk_callee;
+```
+
+Does what `sp_mouse_read` and then `sp_mouse_buttons_update` do, in one call: it moves and clamps `m->x` and `m->y`, and updates `m->held`, `m->pressed` and `m->released`. The first call on a new `sp_mouse_t` records the port values and updates the buttons.
+
+For the Layer 2 screen sizes, `sp_mouse_256_update`, `sp_mouse_320_update` and `sp_mouse_640_update` do the same with the size built in, and are faster.
+
+**Arguments**
+
+- `m`, `width`, `height`: as for `sp_mouse_read`.
+
+**Returns** 1 if `x` or `y` changed, else 0. The buttons are in `m->held`.
+
+**Changes** nothing outside `m`.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags can change.
+
+The function is assembly. `sp_mouse_update.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_mouse_256_update
+
+```c
+uint8_t sp_mouse_256_update(sp_mouse_t *m) __preserves_regs(iyl,iyh) __z88dk_fastcall;
+```
+
+`sp_mouse_update` for a 256x192 screen: `x` is clamped to 0 to 255 and `y` to 0 to 191.
+
+**Arguments**
+
+- `m`: caller state, as for `sp_mouse_read`.
+
+**Returns** 1 if `x` or `y` changed, else 0. The buttons are in `m->held`.
+
+**Changes** nothing outside `m`.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags can change.
+
+The function is assembly. `sp_mouse_256_update.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_mouse_320_update
+
+```c
+uint8_t sp_mouse_320_update(sp_mouse_t *m) __preserves_regs(iyl,iyh) __z88dk_fastcall;
+```
+
+`sp_mouse_update` for a 320x256 screen: `x` is clamped to 0 to 319 and `y` to 0 to 255.
+
+**Arguments**
+
+- `m`: caller state, as for `sp_mouse_read`.
+
+**Returns** 1 if `x` or `y` changed, else 0. The buttons are in `m->held`.
+
+**Changes** nothing outside `m`.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags can change.
+
+The function is assembly. `sp_mouse_320_update.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_mouse_640_update
+
+```c
+uint8_t sp_mouse_640_update(sp_mouse_t *m) __preserves_regs(iyl,iyh) __z88dk_fastcall;
+```
+
+`sp_mouse_update` for a 640x256 screen: `x` is clamped to 0 to 639 and `y` to 0 to 255.
+
+**Arguments**
+
+- `m`: caller state, as for `sp_mouse_read`.
+
+**Returns** 1 if `x` or `y` changed, else 0. The buttons are in `m->held`.
+
+**Changes** nothing outside `m`.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags can change.
+
+The function is assembly. `sp_mouse_640_update.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_joy1_read
+
+```c
+uint8_t sp_joy1_read(void) __preserves_regs(d,e,iyl,iyh);
+```
+
+Reads pad 1, port 0x1F. The port gives the stick and its buttons as they are now, 1 = down. Fire 2 is kept: z88dk's `in_stick_kempston` masks it off.
+
+Port 0x1F reads as a pad only while NextReg 0x05 sets a joystick to Kempston 1 or MD 1 (`SP_JOY_KEMPSTON1`, `SP_JOY_MD1`). Read NextReg 0x05 and take the modes with `SP_JOY_MODE_1` and `SP_JOY_MODE_2` first. The function does not read or change NextReg 0x05: the modes are the user's, set by NextZXOS.
+
+**Returns** the port's byte, a mix of the `SP_JOY_*` bits.
+
+**Changes** nothing.
+
+**Keeps** DE, IX and IY. A, BC, HL and the flags can change.
+
+The function is assembly. `sp_joy1_read.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_joy2_read
+
+```c
+uint8_t sp_joy2_read(void) __preserves_regs(d,e,iyl,iyh);
+```
+
+Reads pad 2, port 0x37, as `sp_joy1_read` reads pad 1. Port 0x37 reads as a pad only while NextReg 0x05 sets a joystick to Kempston 2 or MD 2 (`SP_JOY_KEMPSTON2`, `SP_JOY_MD2`).
+
+**Returns** the port's byte, a mix of the `SP_JOY_*` bits.
+
+**Changes** nothing.
+
+**Keeps** DE, IX and IY. A, BC, HL and the flags can change.
+
+The function is assembly. `sp_joy2_read.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.1.0`
+
+## sp_key_edge
+
+```c
+uint8_t sp_key_edge(uint8_t *last);
+```
+
+Reports a key once, when it goes down. A key held over many calls is reported on the first only.
+
+**Arguments**
+
+- `last`: caller state, 0 at the start.
+
+**Returns** the key code from `in_inkey` when it differs from the key at the last call and is not 0, else 0.
+
+**Changes** nothing outside `*last`.
+
+**Calls** none. It uses z88dk's `in_inkey`.
+
+**Since** `0.1.0`
+
+## sp_key_wait_one_of
+
+```c
+uint8_t sp_key_wait_one_of(const char *keys);
+```
+
+Waits until no key is down, then until a key in `keys` is pressed. Other keys are ignored.
+
+**Arguments**
+
+- `keys`: zero-terminated list of key codes as `in_inkey` returns them. Case matters. Not checked: with an empty list the function never returns.
+
+**Returns** the key pressed.
+
+**Changes** nothing.
+
+**Calls** none. It uses z88dk's `in_wait_nokey` and `in_inkey`.
+
+**Since** `0.1.0`

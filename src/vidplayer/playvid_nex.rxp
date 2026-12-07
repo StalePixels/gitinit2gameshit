@@ -1,0 +1,10 @@
+; regular expressions select the symbols of a NEX link (vp_nex.inc) that
+; the video players read: the NEX build writes them to playvidp.dfc, with
+; _vp_card_flags given the name the players use, __esx_stream_card_flags
+
++isr_install_60
++_vp_card_flags
++_vbi_counter
++_w_[.]*
++_v_[.]*
+-[.]*

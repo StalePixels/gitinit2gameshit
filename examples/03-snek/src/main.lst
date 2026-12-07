@@ -1,0 +1,4 @@
+main.c
+../../../src/mem/sp_far16.c
+../../../src/irq/sp_frame_wait.c
+../../../src/irq/sp_scanline_wait.c

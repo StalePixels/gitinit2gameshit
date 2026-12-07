@@ -1,0 +1,10 @@
+main.c
+../../../src/tilemap/sp_tmap_setup.c
+../../../src/tilemap/sp_tmap_state.c
+../../../src/tilemap/sp_tmap_text.c
+../../../src/tilemap/sp_tmap_blank.c
+../../../src/tilemap/sp_font_rom_copy.c
+../../../src/palette/sp_pal_8bit_load.c
+../../../src/input/sp_key_edge.c
+../../../src/irq/sp_frame_wait.c
+../../../src/irq/sp_scanline_wait.c
