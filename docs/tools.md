@@ -12,7 +12,7 @@ It needs Python 3.9 or later and nothing outside Python's standard library. Run 
 
 | File | Written by | What it is |
 |---|---|---|
-| `Makefile` | `sp.py new`, then you | The build. `sp.py` never changes it after `new`. It includes `banks.mk`. |
+| `Makefile` | `sp.py new`, then you | The build. `sp.py` never changes it after `new`. It includes `banks.mk`. A line in its header gives the framework version of the project; [`sp_upgrade.py`](#sp_upgradepy) changes the file to a newer version. |
 | `banks.mk` | `sp.py` only | The build type, the framework's path, the banks, and the build rule of each bank. Do not edit it by hand. |
 | `zpragma.inc` | `sp.py new`, then you | z88dk pragmas: the stack address and the C library settings. |
 | `src/main.c` | `sp.py new`, then you | A small program that draws on Layer 2 with library functions. |
@@ -24,7 +24,7 @@ It needs Python 3.9 or later and nothing outside Python's standard library. Run 
 
 A `.lst` file has one file name on each line. A path in a `.lst` is relative to the folder of the `.lst`. `sp.py` writes library files as relative paths, for example `../lib/gitinit2gameshit/src/layer2/sp_l2_clear.c` in `src/main.lst`. Add your own `.c` and `.asm` files to a `.lst` by hand.
 
-`make` builds `build/NAME.nex` for a NEX and `build/NAME` for a dot command. Object files and the link map are in `build/tmp/`. `make clean` deletes `build/` and `zcc_opt.def`.
+Each build type has its own folder in `build/`: `make` builds the debug type, `build/debug/NAME.nex` for a NEX and `build/debug/NAME` for a dot command, and `make release` builds the release type, `build/release/NAME.nex` or `build/release/NAME`. The program has the same name in every type; only the folder tells them apart. A type's object files and link map are in its `tmp/`, for example `build/debug/tmp/`. `BUILD_TYPE` in the `Makefile` names the type and the folder. Each type builds only what changed in its own folder, so a change of type never needs a clean. `make clean` deletes `build/` and `zcc_opt.def`.
 
 `make` prints one short line for each compile and for the link. `make V=1` prints the full commands, which run `zcc` in Docker. z88dk's own `Notice` lines and compiler warnings are printed in both cases.
 
@@ -84,7 +84,7 @@ sp.py new NAME [--dotn] [--empty] [--lib-path PATH | --no-git]
 Makes the directory `NAME` with a project in it. `NAME` is also the program name. It must start with a letter and have only letters, digits and `_`. A dot command name has at most 8 characters.
 
 - Without `--dotn` the project builds a NEX. With `--dotn` it builds a dot command (`-subtype=dotn`, compiled with `-Ddotn`).
-- Without `--lib-path` or `--no-git`, `new` runs `git init` in the new directory and adds the framework as a git submodule at `lib/gitinit2gameshit`, from `git@github.com:StalePixels/gitinit2gameshit.git`. This needs git, a network connection and SSH access to that repository on GitHub.
+- Without `--lib-path` or `--no-git`, `new` runs `git init` in the new directory and adds the framework as a git submodule at `lib/gitinit2gameshit`, from `https://github.com/StalePixels/gitinit2gameshit.git`. This needs git and a network connection.
 - With `--empty`, `src/main.c` has an empty `main()` and `src/main.lst` names only `main.c`. The project builds as it is. A NEX's `main()` loops forever, because a NEX has nothing to return to.
 - With `--lib-path PATH`, the project uses the framework checkout at `PATH` and runs no git command. A relative `PATH` is relative to the current directory. `banks.mk` stores the path relative to the project, worked out from the real paths of both, so a path through a symbolic link gives the same result. The build mounts that directory into the z88dk container as well as the project. `sp.py` is then `PATH/tools/sp.py`, not `lib/gitinit2gameshit/tools/sp.py`.
 - With `--no-git`, `new` runs no git command and writes no `.gitignore`. It copies the framework that the running `sp.py` belongs to into `lib/gitinit2gameshit`, without its `.git`, `.gitignore` and `build` files, so the project holds its own copy for any version control or none. `sp.py` is then `lib/gitinit2gameshit/tools/sp.py`, as with the submodule. A project directory inside that framework stops the command; use `--lib-path` there.
@@ -96,7 +96,7 @@ Makes the directory `NAME` with a project in it. `NAME` is also the program name
 
 The NEX `Makefile` links with `-Cz"--clean --fullsize --main-fence 0xC000"`. To state that the NEX needs a 2 MB Next, add `--nex-2mb` inside that string. [RAM in a NEX](mem.md#ram-in-a-nex) explains the RAM required field.
 
-The `Makefile` compiles with `-SO3 --opt-code-size`. `make release` cleans the build folder and builds again with `--max-allocs-per-node200000` added, which sets how far zsdcc's register allocator searches. The deeper search makes compiling much slower, so `make` and any other build, such as a test or debug build, leave it out. With zsdcc's default search, a small change to a function can move its local variables between registers and the IX frame, so its speed can change for that reason alone. Compare timings only between builds made with the same flags, and measure speed on a release build.
+The `Makefile` compiles with `-SO3 --opt-code-size`. `make release` builds with `--max-allocs-per-node200000` added, which sets how far zsdcc's register allocator searches. The deeper search makes compiling much slower, so `make` and any other build, such as a test or debug build, leave it out. With zsdcc's default search, a small change to a function can move its local variables between registers and the IX frame, so its speed can change for that reason alone. Compare timings only between builds made with the same flags, and measure speed on a release build.
 
 Example:
 
@@ -297,7 +297,7 @@ Reports code in one list that uses a function or data linked in another bank. Th
 
 Run `make` first. The audit reads two build outputs:
 
-- the link map of every build folder (`build/tmp/*.map`, and `build/tmp-*/*.map` for a variant such as a debug build), for the place of every public name: a bank (section `BANK_NN`), a page (section `BANK_NN_L` or `BANK_NN_H`) or main memory (any other section). With `--map`, only the maps named;
+- the link map of every build type (`build/debug/tmp/*.map`, `build/release/tmp/*.map`, and the same in any other type's folder; also `build/tmp/*.map` and `build/tmp-*/*.map`), for the place of every public name: a bank (section `BANK_NN`), a page (section `BANK_NN_L` or `BANK_NN_H`) or main memory (any other section). With `--map`, only the maps named;
 - the `.lst` files, for the list each `.c` file is compiled in.
 
 It then reads each `.c` file in the lists, library files included, and reports each use of a name that the map places in a bank or page other than the file's own. The two pages of one bank are two places: code in one cannot call the other. A use in main memory of a name in a bank is reported too. Not reported:
@@ -377,7 +377,7 @@ Graphics conversion commands. [gfx.md](gfx.md) describes them. `sp.py gfx` passe
 | `... is outside the project` | `asset add` was given a file outside the project directory. |
 | `symbol ... is already used` | Another asset has that C name. Use `--symbol`. |
 | `no asset ...` | `asset remove` found no such asset in that list. |
-| `no link map in build/tmp/` | `audit` needs a build. Run `make` first. |
+| `no link map in build/debug/tmp/` | `audit` needs a build. Run `make` first. |
 | `... use of a name in another bank` / `... uses of ...` | `audit` found code that uses a name in another bank. The lines before it list them. |
 | `make check failed` | One or more library files did not compile. The lines that start with `FAILED` name them. |
 
@@ -386,6 +386,104 @@ Usage errors, such as a missing argument, are reported by Python's argument pars
 ## Adding a command
 
 Each command in `sp.py` is a function with the decorator `@command("word")` or `@command("word", "subword")`, with its help text and its arguments. The parser is made from these, so a new command needs only the new function. A command reads the project with `Project.find`, the framework facts with `Framework`, adds its lines to `out`, and raises `SpError` with a message for the user when it cannot go on.
+
+## `sp_upgrade.py`
+
+`tools/sp_upgrade.py` upgrades a project to the version of the framework it belongs to. For now it upgrades the `Makefile` and lists old build paths. Like `sp.py`, it needs Python 3.9 or later and nothing outside the standard library. The `Makefile` merge also needs git.
+
+```
+sp_upgrade.py [-C DIR] [--dry-run | --yes [--write-conflicts]]
+```
+
+Run the `sp_upgrade.py` of the framework that the project uses: in a project made with `sp.py new`, that is `lib/gitinit2gameshit/tools/sp_upgrade.py`. Update the framework first, then run the tool.
+
+### The project's version
+
+The project's framework version is a line in the header of its `Makefile`:
+
+```
+# gitinit2gameshit 0.1.1: the framework version of this project (tools/sp_upgrade.py).
+```
+
+`sp.py new` writes the line with the framework's `VERSION`. After an upgrade, `sp_upgrade.py` writes it again with the version it upgraded to. A `Makefile` without the line is at 0.1.0. Keep the line: without it, the next upgrade starts from 0.1.0 again.
+
+The tool runs each upgrade step after the project's version, up to the framework's `VERSION`, in order. When the project is already at that version, it prints one line and changes nothing.
+
+### What it shows, and when it writes
+
+The tool reads the project, works out every change, and shows it before it writes anything:
+
+- the steps it runs, one line each;
+- each file it would change, as a diff of the file now against the file after the upgrade;
+- for each file, the lines added and removed, and the line numbers of each conflict;
+- the reports of the steps, such as the old build paths, each as `file:line: text`.
+
+Then it asks `Write ... and record framework VERSION? [y/N]`, or with conflicts `Write ... with the conflicts marked? The project stays at framework VERSION until they are fixed. [y/N]`. Only `y` or `yes` writes. Any other answer, an empty line included, writes nothing and exits with status 1. The tool writes each file through a temporary file, and a script keeps its mode.
+
+On a terminal the diff is in colour: removed lines red, added lines green, context dim, conflict markers on yellow. With output to a file or a pipe, or with the `NO_COLOR` environment variable set, there is no colour.
+
+- `--dry-run` (`-n`) shows everything and writes nothing. It exits with status 0 when an upgrade is pending and when the project is already current, and says which. It exits with status 1 only on an error.
+- `--yes` (`-y`) writes without the question, for scripts and agents. When a file has conflicts, it writes nothing and exits with status 1, unless `--write-conflicts` is given too. With `--write-conflicts` it writes the files with their conflict markers, keeps the project at its old version, and lists the conflicts as `file:first-last` line numbers.
+
+A conflict is a block between `<<<<<<< yours` and `>>>>>>> framework VERSION` lines: the project's lines first, then `=======`, then the framework's. Keep the lines you want and delete the three marker lines. When conflicts are not written, nothing is written, so the project stays at its old version. When they are written, the project also stays at its old version: the version line gets `Upgrading to VERSION: fix the conflicts, then run sp_upgrade.py again.` added, and `make` fails on the marker lines until you fix them. Run the tool again after the fix. With conflicts still in the project's files, it lists them and writes nothing. With none left, it records the new version and runs any later steps.
+
+### The project's settings
+
+The tool finds the project as `sp.py` does: the first directory with a `banks.mk`, from the current directory or `-C DIR` up. It reads the build type, `nex` or `dotn`, from `banks.mk`. The program name comes from the `Makefile`'s first line (`# Makefile for NAME.`), its `NAME :=` line, or the project's directory name. When these differ, the tool takes the name that makes the old template closest to the `Makefile`. With no valid name, it stops with `cannot tell the program name`.
+
+### The files it searches
+
+A step searches the project's own text files. It leaves out every `build/` folder, `lib/` at the top of the project, `.git`, `node_modules`, `__pycache__`, `.venv` and `venv`, any folder that is a git checkout of its own (a submodule), any folder that is a project of its own (it has a `banks.mk`), binary files and files over 1 MB. Upgrade a project inside a project with its own run of the tool.
+
+### The steps
+
+0.1.1: one build folder per build type.
+
+- The `Makefile` merge. `git merge-file` merges three texts: the template that `sp.py new` used at the project's version (the base), the project's `Makefile` (yours), and the template of 0.1.1 (the framework's). A `Makefile` that the project has not changed becomes the one `sp.py new` makes now. A change that the project made is kept. A change that overlaps a change of the template is a conflict. The version line takes no part in the merge: the tool puts it at the end of the comment block at the top afterwards.
+- The old build paths report. Every line in the project's files, other than the `Makefile`, that names an old build path: `build/tmp/`, `build/tmp-*/`, `$(BUILD_DIR)/tmp`, `build/NAME.nex`, `build/NAME-release.nex`, `build/NAME.map`, the dot command `build/NAME`, and `$(BUILD_DIR)/$(NAME)`. The tool does not change these files. Move each path to `build/debug/` or `build/release/`, and their `tmp/`.
+
+### Errors
+
+`sp_upgrade.py` prints an error as one line, `sp_upgrade.py: error: ...`, and exits with status 1. A run that ends with an error has written no file.
+
+| Message starts with | Cause |
+|---|---|
+| `no project here` | No `banks.mk` in the directory or above it. Run the tool inside a project, or use `-C`. |
+| `... has no Makefile` | The project directory has no `Makefile`. |
+| `the Makefile says framework ..., which is newer` | The project is at a newer version than this framework. Use the tool of the framework the project uses. |
+| `cannot tell the program name` | The `Makefile` has no `# Makefile for NAME` header and no `NAME :=` line, and the directory name is not a program name. |
+| `the upgrade has conflicts at ...` | `--yes` without `--write-conflicts`, and a file has conflicts. |
+| `the upgrade to ... is not finished` | An upgrade was written with its conflicts, and some are still in the project's files. Fix them, then run the tool again. |
+| `git is needed` / `git merge-file failed` | The `Makefile` merge could not run git. |
+
+### Adding a step
+
+A framework version that needs changes in projects gets one step: a function in `tools/sp_upgrade.py`, under "Upgrade steps", with the decorator `@step("VERSION", "what changed")`. The tool runs the steps in version order. A step gets an `Upgrade` and proposes its edits through it; nothing reaches the disk until the user says yes. Every edit goes through the same diff, question, `--dry-run` and `--yes`.
+
+| `Upgrade` | What it is |
+|---|---|
+| `name`, `type` | The program name, and the build type: `nex` or `dotn`. |
+| `version`, `step` | The project's version before this step, and this step's version. |
+| `files(globs)` | The project's own text files, as paths relative to the project. `globs` selects by file name, for example `("*.c", "*.h")`. |
+| `read(path)` | A file's text, with the edits of earlier steps. |
+| `propose(path, text)` | A new text for a file. |
+| `rewrite(pattern, replacement, globs, certain=True)` | Replaces a regular expression in the files, as `re.sub` does. With `certain=False`, each changed line goes between conflict markers, the project's line first and the new one second, for the user to choose. Use it when an edit can be wrong, such as a call that the pattern cannot tell apart from another. Returns the paths it changed. |
+| `find(patterns, title, note, globs, skip)` | Lists every line that matches one of the patterns under `title`, and changes nothing. Use it for what the user must change by hand. |
+| `merge_makefile()` | The three-way merge of the `Makefile` with the templates of `version` and `step`. |
+
+For example, a step for a function that takes a new argument:
+
+```python
+@step("0.2.0", "sp_thing_set takes a flags argument")
+def step_0_2_0(up):
+    # A call with a plain argument: add the new one.
+    up.rewrite(r"\bsp_thing_set\(([^,()]*)\)", r"sp_thing_set(\1, 0)", globs=("*.c", "*.h"))
+    # A call with a call in its argument: the pattern can be wrong, so the user chooses.
+    up.rewrite(r"\bsp_thing_set\(([^;]*\))\);", r"sp_thing_set(\1, 0);", globs=("*.c",), certain=False)
+    up.find([r"\bsp_thing_set\b"], "Calls to check by hand:", globs=("*.asm",))
+```
+
+A step that changes the `Makefile` template needs the old template as its merge base. Before the template in `sp.py` changes, copy its `MAKEFILE_COMMON`, `MAKEFILE_NEX` and `MAKEFILE_DOTN` into `sp_upgrade.py` as `MAKEFILE_<version>_*`, for the version in `sp.MAKEFILE_TEMPLATE`. Add a function that formats them as `sp.makefile_text` does, and add it to `OLD_TEMPLATES`. Then change the template, set `MAKEFILE_TEMPLATE` in `sp.py` to the new version, and add a step that calls `merge_makefile()`. Add the step's tests to `tools/tests/test_sp_upgrade.py`.
 
 ## `sp_df.py`
 

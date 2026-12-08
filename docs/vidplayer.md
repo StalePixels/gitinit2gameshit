@@ -78,7 +78,7 @@ The player keeps its original names and layout, so it differs from the rules in 
 
 This builds the PLAYVID dot command in a new project with the framework.
 
-1. Make a dot command project. A dot command name has at most 8 characters, so the project is `playvid`, and the build writes `build/playvid`.
+1. Make a dot command project. A dot command name has at most 8 characters, so the project is `playvid`, and the build writes `build/debug/playvid`, or `build/release/playvid` with `make release`.
 
    ```
    python3 path/to/gitinit2gameshit/tools/sp.py new playvid --dotn --empty
@@ -118,7 +118,7 @@ This builds the PLAYVID dot command in a new project with the framework.
    	$(VP)/video_stream_jump_table.asm $(VP)/video_stream_postamble.asm
    ```
 
-   Replace the rule for `$(BUILD_DIR)/$(NAME)` with these rules:
+   Replace the rule for `$(OUT_DIR)/$(NAME)` with these rules:
 
    ```make
    $(TMP_DIR)/ram.o: $(call sp_lst_files,src/ram.lst) $(DEPS) | dirs
@@ -141,12 +141,12 @@ This builds the PLAYVID dot command in a new project with the framework.
    	$(Q)$(call Z88DK_RUN,$(VP)) z88dk-z80asm -b -m=z80n -I$(abspath $(TMP_DIR)) \
    		-O$(abspath $(TMP_DIR)) $*.asm
 
-   $(BUILD_DIR)/$(NAME): $(TMP_DIR)/playvidp $(PLAYER_BINS)
+   $(OUT_DIR)/$(NAME): $(TMP_DIR)/playvidp $(PLAYER_BINS)
    	$(SAY) "  CAT   $@"
    	$(Q)cat $^ > $@
    ```
 
-   The link runs in `build/tmp`, because z88dk's startup code reads `./mmap.inc` from the folder it links in. `--main-fence 0x9300` stops the link when the dot command reaches the players' address.
+   The link runs in the build type's `tmp/` folder (`TMP_DIR`), because z88dk's startup code reads `./mmap.inc` from the folder it links in. `--main-fence 0x9300` stops the link when the dot command reaches the players' address.
 
 4. Build:
 
@@ -156,7 +156,7 @@ This builds the PLAYVID dot command in a new project with the framework.
 
    `make release` compiles with `--max-allocs-per-node200000`, the option of the original build. `make` builds without it; the players come out the same, but the C code is compiled differently.
 
-5. Copy `build/playvid` to the `/dot` folder of the SD card as `PLAYVID`, and play a video with `.playvid film.vid`. `.playvid` on its own prints the options.
+5. Copy `build/release/playvid` to the `/dot` folder of the SD card as `PLAYVID`, and play a video with `.playvid film.vid`. `.playvid` on its own prints the options.
 
 ## Play video in a NEX
 
@@ -229,16 +229,16 @@ These steps add video to a NEX project from `sp.py new`. The example uses format
    SECTION BANK_22
 
       defs 0x1300
-      BINARY "../build/tmp/player_lo.bin"
+      BINARY "player_lo.bin"
 
    SECTION BANK_23
 
-      BINARY "../build/tmp/player_hi.bin"
+      BINARY "player_hi.bin"
    ```
 
 4. `src/main.lst` gets `play.asm` and `../lib/gitinit2gameshit/src/vidplayer/vp_nex.c`. Do not put `player.asm` in it.
 
-5. In the `Makefile`, add `-Ca-I$(SP_LIB_ABS)/src` to `CFLAGS`, so the assembler finds `vidplayer/vp_nex.inc`. Then replace the rule for `$(BUILD_DIR)/$(NAME).nex` with these rules. The player is assembled against the addresses of the link, so the NEX is linked twice: the first link, without the player, writes `playvidp.dfc` with the symbols that `playvid_nex.rxp` selects; `sed` cuts each address to 16 bits and gives `_vp_card_flags` the name the players use, `__esx_stream_card_flags`; the second link adds the player and stops when the addresses moved.
+5. In the `Makefile`, add `-Ca-I$(SP_LIB_ABS)/src -Ca-I$(CURDIR)/$(TMP_DIR)` to `CFLAGS`, so the assembler finds `vidplayer/vp_nex.inc`, and the player's two parts in the build type's `tmp/` folder. Then replace the rule for `$(OUT_DIR)/$(NAME).nex` with these rules. The player is assembled against the addresses of the link, so the NEX is linked twice: the first link, without the player, writes `playvidp.dfc` with the symbols that `playvid_nex.rxp` selects; `sed` cuts each address to 16 bits and gives `_vp_card_flags` the name the players use, `__esx_stream_card_flags`; the second link adds the player and stops when the addresses moved.
 
    ```make
    VP := $(SP_LIB_ABS)/src/vidplayer
@@ -268,7 +268,7 @@ These steps add video to a NEX project from `sp.py new`. The example uses format
    	$(SAY) "  ASM   src/player.asm"
    	$(Q)$(CC) $(CFLAGS) -c src/player.asm -o$@
 
-   $(BUILD_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(TMP_DIR)/player.o $(SP_BANK_OBJS) $(TMP_DIR)/playvidp.dfc
+   $(OUT_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(TMP_DIR)/player.o $(SP_BANK_OBJS) $(TMP_DIR)/playvidp.dfc
    	$(SAY) "  LINK  $@"
    	$(Q)rm -f $(TMP_DIR)/$(NAME)_*.bin $(TMP_DIR)/$(NAME).dfc
    	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m -gf=$(VP)/playvid_nex.rxp \

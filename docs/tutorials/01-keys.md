@@ -20,7 +20,7 @@ cd examples/01-keys
 make
 ```
 
-`make` builds `examples/01-keys/build/keys.nex`, the only file you need to run the program. Everything else in `build/` is left over from the build and can be ignored.
+`make` builds `examples/01-keys/build/debug/keys.nex`, the only file you need to run the program. Everything else in `build/` is left over from the build and can be ignored.
 
 ## The files of the project
 

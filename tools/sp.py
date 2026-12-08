@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 
-FRAMEWORK_URL = "git@github.com:StalePixels/gitinit2gameshit.git"
+FRAMEWORK_URL = "https://github.com/StalePixels/gitinit2gameshit.git"
 SUBMODULE_PATH = "lib/gitinit2gameshit"
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 OWN_FRAMEWORK = os.path.dirname(TOOLS_DIR)
@@ -542,12 +542,26 @@ def page_number_problem(build_type, p):
 # Templates for sp.py new
 # ---------------------------------------------------------------------------
 
+# The framework version that last changed the Makefile template. When the
+# template changes, keep the old one in sp_upgrade.py first (docs/tools.md).
+MAKEFILE_TEMPLATE = "0.1.1"
+
 MAKEFILE_COMMON = r"""# Makefile for {name}. This file is yours to edit; sp.py never changes it.
 # sp.py keeps banks.mk: the framework's path and the banks with their build rules.
+{marker}
 
 NAME := {name}
 BUILD_DIR := build
-TMP_DIR := $(BUILD_DIR)/tmp
+
+# Each build type, debug or release, has its own folder in build/, with its
+# objects and the link's files in tmp/. A change of type never needs make clean:
+# each type builds only what changed in its own folder. make release sets it.
+BUILD_TYPE ?= debug
+ifeq ($(filter debug release,$(BUILD_TYPE)),)
+$(error BUILD_TYPE is debug or release, not $(BUILD_TYPE))
+endif
+OUT_DIR := $(BUILD_DIR)/$(BUILD_TYPE)
+TMP_DIR := $(OUT_DIR)/tmp
 
 # A file list and every file it names. Paths in a .lst are relative to the .lst.
 # Defined before banks.mk: make expands a rule's prerequisites when it reads the rule.
@@ -579,19 +593,17 @@ SAY := @echo
 endif
 
 CC = $(call Z88DK_RUN,$(CURDIR)) zcc
-# OPT_FLAGS is empty in every build except make release, which sets the deeper
-# register allocator search. That search makes compiling much slower.
-OPT_FLAGS ?=
+# The release build sets the deeper register allocator search. That search makes
+# compiling much slower.
+OPT_FLAGS := $(if $(filter release,$(BUILD_TYPE)),--max-allocs-per-node200000)
 CFLAGS = +zxn -vn {startup} -clib=sdcc_iy -SO3 --opt-code-size $(OPT_FLAGS) \
 	-I$(SP_LIB_ABS)/src -pragma-include:$(CURDIR)/zpragma.inc $(SP_PRAGMAS){defines}
 
 .PHONY: all release dirs clean
 all: {target}
 
-# A release build compiles everything again, with the deeper allocator search.
 release:
-	$(Q)$(MAKE) clean
-	$(Q)$(MAKE) all OPT_FLAGS=--max-allocs-per-node200000
+	$(Q)$(MAKE) all BUILD_TYPE=release
 
 dirs:
 	$(Q)mkdir -p $(TMP_DIR)
@@ -603,7 +615,7 @@ $(TMP_DIR)/main.o: $(call sp_lst_files,src/main.lst) $(SP_ASSETS_main) $(DEPS) |
 """
 
 MAKEFILE_NEX = r"""# The link runs inside TMP_DIR, where appmake writes the NEX and the bank files.
-$(BUILD_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+$(OUT_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(SP_BANK_OBJS)
 	$(SAY) "  LINK  $@"
 	$(Q)rm -f $(TMP_DIR)/$(NAME)_*.bin
 	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \
@@ -618,7 +630,7 @@ clean:
 
 MAKEFILE_DOTN = r"""# appmake names a dot command from the first 8 characters of -o, in capitals,
 # so the link runs inside TMP_DIR. Main memory ends below the stack (zpragma.inc).
-$(BUILD_DIR)/$(NAME): $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+$(OUT_DIR)/$(NAME): $(TMP_DIR)/main.o $(SP_BANK_OBJS)
 	$(SAY) "  LINK  $@"
 	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \
 		-o$(NAME) -create-app -subtype=dotn -Cz"--fullsize --main-fence 0xBBD8"
@@ -730,7 +742,9 @@ the framework at `{lib}` (the `sp_` functions).
 - `banks.mk` belongs to `sp.py`. Do not edit it; run `sp.py` to change it.
 - `src/main.lst` lists the files compiled into main memory. Each bank has
   `src/<bank>/<bank>.lst`. Paths in a `.lst` are relative to the `.lst`.
-- `make` builds `build/{output}`.
+- `make` builds `build/debug/{output}`. `make release` builds `build/release/{output}`,
+  with zsdcc's slower, deeper register allocator search. Each type builds only
+  what changed in its own folder: change type without `make clean`.
 
 ## Use sp.py, not hand edits
 
@@ -752,6 +766,30 @@ belong. Code in a bank runs at 0xC000; call it from main memory with `sp_far16`
 or `sp_far16_ptr`. Code in a page runs at 0xC000 too; call it with `sp_far8` or
 `sp_far8_ptr` (see the framework's `docs/mem.md`).
 """
+
+
+def framework_version():
+    """The framework's version, from its VERSION file."""
+    with open(os.path.join(OWN_FRAMEWORK, "VERSION")) as f:
+        return f.read().strip()
+
+
+def version_marker(version):
+    """The Makefile line that records the framework version the project is current
+    with. sp_upgrade.py reads it, and writes it again after an upgrade."""
+    return "# gitinit2gameshit %s: the framework version of this project (tools/sp_upgrade.py)." % version
+
+
+def makefile_text(name, build_type, version=None):
+    """The Makefile that sp.py new writes. version is the framework version for
+    the marker line; the default is this framework's."""
+    return MAKEFILE_COMMON.format(
+        name=name,
+        marker=version_marker(version or framework_version()),
+        startup="-startup=1" if build_type == "nex" else "-startup=30",
+        defines="" if build_type == "nex" else " -Ddotn",
+        target="$(OUT_DIR)/$(NAME).nex" if build_type == "nex" else "$(OUT_DIR)/$(NAME)") \
+        + (MAKEFILE_NEX if build_type == "nex" else MAKEFILE_DOTN)
 
 
 # ---------------------------------------------------------------------------
@@ -809,12 +847,7 @@ def cmd_new(args, out):
 
     output = name + (".nex" if build_type == "nex" else "")
     files = {
-        "Makefile": MAKEFILE_COMMON.format(
-            name=name,
-            startup="-startup=1" if build_type == "nex" else "-startup=30",
-            defines="" if build_type == "nex" else " -Ddotn",
-            target="$(BUILD_DIR)/$(NAME).nex" if build_type == "nex" else "$(BUILD_DIR)/$(NAME)")
-        + (MAKEFILE_NEX if build_type == "nex" else MAKEFILE_DOTN),
+        "Makefile": makefile_text(name, build_type),
         "zpragma.inc": ZPRAGMA_NEX if build_type == "nex" else ZPRAGMA_DOTN,
         "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output,
                                       kind="NEX program" if build_type == "nex" else "dot command"),
@@ -1727,7 +1760,8 @@ def cmd_nex_append(args, out):
          args=[(("-D",), {"dest": "defines", "action": "append", "metavar": "NAME[=VALUE]",
                           "help": "a macro that the compiler defines, as with zcc -D; give each one the build passes"}),
                (("--map",), {"dest": "maps", "action": "append", "metavar": "FILE",
-                             "help": "the link map to read; default every .map in build/tmp/ and build/tmp-*/"})])
+                             "help": "the link map to read; default every .map in build/TYPE/tmp/ (each build "
+                                     "type's folder), build/tmp/ and build/tmp-*/"})])
 def cmd_audit(args, out):
     project = Project.find(args.directory or ".")
     build = os.path.join(project.root, "build")
@@ -1741,9 +1775,14 @@ def cmd_audit(args, out):
         for d in sorted(os.listdir(build)):
             if d == "tmp" or d.startswith("tmp-"):
                 folder = os.path.join(build, d)
-                maps.extend(os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".map"))
+            elif os.path.isdir(os.path.join(build, d, "tmp")):
+                folder = os.path.join(build, d, "tmp")
+            else:
+                continue
+            maps.extend(os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".map"))
     if not maps:
-        raise SpError("no link map in build/tmp/. Run make first: the audit reads where the linker placed each name.")
+        raise SpError("no link map in build/debug/tmp/. Run make first: the audit reads where the linker placed "
+                      "each name.")
     newest_src = 0.0
     findings, files = [], 0
     include_dirs = [os.path.join(project.root, "src"), os.path.join(project.lib_abs(), "src")]

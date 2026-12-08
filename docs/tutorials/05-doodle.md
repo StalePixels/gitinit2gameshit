@@ -21,7 +21,7 @@ cd examples/05-doodle
 make
 ```
 
-`make` builds the dot command `examples/05-doodle/build/doodle`, with the `art` bank inside it. That single file is all you need to run the program. NextZXOS looks for dot commands in its `/dot` folder and takes the command name from the file name, so `doodle` runs as `.doodle`. Names can be up to 8 characters long. You can ignore everything else in `build/`, since the build left it behind.
+`make` builds the dot command `examples/05-doodle/build/debug/doodle`, with the `art` bank inside it. That single file is all you need to run the program. NextZXOS looks for dot commands in its `/dot` folder and takes the command name from the file name, so `doodle` runs as `.doodle`. Names can be up to 8 characters long. You can ignore everything else in `build/`, since the build left it behind.
 
 ## Controls
 
@@ -52,7 +52,7 @@ From [`Makefile`](../../examples/05-doodle/Makefile):
 ```
 
 - `-subtype=dotn` makes z88dk write a dot command.
-- `$(OPT_FLAGS)` is empty in a plain `make`. `make release` cleans the build and sets it to the slower, deeper register allocation search, in every example ([docs/tools.md](../tools.md#sppy-new)).
+- `$(OPT_FLAGS)` is empty in a plain `make`. `make release` sets it to the slower, deeper register allocation search, and builds in its own folder, `build/release/`, in every example ([docs/tools.md](../tools.md#sppy-new)).
 - `-Ddotn` tells the framework that the program is a dot command. Every library file is compiled with it. Some functions then work differently ([README](../../README.md#nex-and-dot-command-builds)).
 - The program's own code and data sit at 0x8000 to 0xBBD8, and the stack sits above them at 0xBFD8 ([docs/tools.md](../tools.md#main-memory-and-banks)). `zpragma.inc` sets the stack at 0xBFD8. `--main-fence 0xBBD8` keeps the 1K between them for the stack.
 

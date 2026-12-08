@@ -51,7 +51,7 @@ class AuditTests(unittest.TestCase):
                      "src/main.lst": "main.c\n", "src/main.c": HEADER + main_c,
                      "src/gfx/gfx.lst": "gfx.c\n", "src/gfx/gfx.c": HEADER + gfx_c,
                      "src/snd/snd.lst": "",
-                     "build/tmp/prog.map": "".join(
+                     "build/debug/tmp/prog.map": "".join(
                          "_%-30s = $%s ; addr, public, , x, %s, x.c:1\n" % m for m in MAP)}
             for rel, text in files.items():
                 path = os.path.join(root, rel)
@@ -246,10 +246,10 @@ class AuditTests(unittest.TestCase):
         self.assertIn("cannot evaluate a function-like macro in #if", text)
 
     def test_map_option(self):
-        status, text = self.audit(self.CALL, args=["--map", "ROOT/build/tmp/prog.map"])
+        status, text = self.audit(self.CALL, args=["--map", "ROOT/build/debug/tmp/prog.map"])
         self.assertEqual(status, 1, text)
         self.assertIn("src/main.c:9: " + self.FINDING, text)
-        status, text = self.audit(self.CALL, args=["--map", "ROOT/build/tmp/none.map"])
+        status, text = self.audit(self.CALL, args=["--map", "ROOT/build/debug/tmp/none.map"])
         self.assertEqual(status, 1, text)
         self.assertIn("--map", text)
 

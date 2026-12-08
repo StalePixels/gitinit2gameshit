@@ -39,12 +39,12 @@ cd examples/02-hello
 make
 ```
 
-`make` writes `build/hello.nex`. To see the project's files:
+`make` writes `build/debug/hello.nex`. To see the project's files:
 
 ```
 python3 ../../tools/sp.py bank list
 ```
 
-Copy `build/hello.nex` onto the SD card of a Next, or into an SD card image, and open it in the NextZXOS Browser. Another way is to type `.nexload hello.nex` in its folder.
+Copy `build/debug/hello.nex` onto the SD card of a Next, or into an SD card image, and open it in the NextZXOS Browser. Another way is to type `.nexload hello.nex` in its folder.
 
 To make a project like this one from nothing, use the commands in [docs/getting-started.md](../../docs/getting-started.md): `sp.py new hello --empty`, and `sp.py lib add` for each function in `src/main.lst`.

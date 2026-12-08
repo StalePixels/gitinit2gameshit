@@ -34,11 +34,11 @@ You need Docker with the image `z88dk/z88dk:latest`, GNU make and a POSIX shell.
 make
 ```
 
-This writes `build/doodle`. The framework is two folders up (`SP_LIB` in `banks.mk`), so the folder works as it is in a clone of the framework. [../../docs/getting-started.md](../../docs/getting-started.md) describes the build and the layout.
+This writes `build/debug/doodle`. The framework is two folders up (`SP_LIB` in `banks.mk`), so the folder works as it is in a clone of the framework. [../../docs/getting-started.md](../../docs/getting-started.md) describes the build and the layout.
 
 ## Put it on an SD card
 
-1. Copy `build/doodle` to the `dot` folder of the SD card. Name it `DOODLE`.
+1. Copy `build/debug/doodle` to the `dot` folder of the SD card. Name it `DOODLE`.
 2. Start the Next and type `.doodle` at the NextZXOS command line.
 
 Do not copy files into an SD card image while an emulator has it open.

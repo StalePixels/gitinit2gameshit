@@ -46,12 +46,12 @@ cd examples/01-keys
 make
 ```
 
-`make` writes `build/keys.nex`. To see the project's files:
+`make` writes `build/debug/keys.nex`. To see the project's files:
 
 ```
 python3 ../../tools/sp.py bank list
 ```
 
-Copy `build/keys.nex` onto the SD card of a Next, or into an SD card image, and open it in the NextZXOS Browser. Another way is to type `.nexload keys.nex` in its folder.
+Copy `build/debug/keys.nex` onto the SD card of a Next, or into an SD card image, and open it in the NextZXOS Browser. Another way is to type `.nexload keys.nex` in its folder.
 
 To make a project like this one from nothing, use the commands in [docs/getting-started.md](../../docs/getting-started.md): `sp.py new keys --empty`, then `sp.py lib add FUNCTION main` for each function in `src/main.lst`.

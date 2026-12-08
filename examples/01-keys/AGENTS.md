@@ -17,7 +17,9 @@ the framework at `../..` (the `sp_` functions).
 - `banks.mk` belongs to `sp.py`. Do not edit it; run `sp.py` to change it.
 - `src/main.lst` lists the files compiled into main memory. Each bank has
   `src/<bank>/<bank>.lst`. Paths in a `.lst` are relative to the `.lst`.
-- `make` builds `build/keys.nex`.
+- `make` builds `build/debug/keys.nex`. `make release` builds `build/release/keys.nex`,
+  with zsdcc's slower, deeper register allocator search. Each type builds only
+  what changed in its own folder: change type without `make clean`.
 
 ## Use sp.py, not hand edits
 

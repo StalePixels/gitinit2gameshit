@@ -150,11 +150,11 @@ How it works:
 
 Only for a NEX. A NEX that another loader starts (without storing a handle) has `sp_nex_fd` equal to 0, and `sp_nex_data_open` returns `SP_NEX_NO_HANDLE`.
 
-The build step, in a project Makefile (the linker writes `build/tmp/NAME.nex`, `data.bin` is the data file):
+The build step, in a project Makefile (the linker writes `$(TMP_DIR)/$(NAME).nex`, for example `build/debug/tmp/NAME.nex`; `data.bin` is the data file):
 
 ```make
-build/NAME.nex: build/tmp/NAME.nex data.bin
-	python3 $(SP_LIB)/tools/sp.py nex append build/tmp/NAME.nex data.bin $@
+$(OUT_DIR)/$(NAME).nex: $(TMP_DIR)/$(NAME).nex data.bin
+	python3 $(SP_LIB)/tools/sp.py nex append $(TMP_DIR)/$(NAME).nex data.bin $@
 ```
 
 ## sp_nex_fd

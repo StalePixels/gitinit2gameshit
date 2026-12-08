@@ -3,7 +3,16 @@
 
 NAME := snek
 BUILD_DIR := build
-TMP_DIR := $(BUILD_DIR)/tmp
+
+# Each build type, debug or release, has its own folder in build/, with its
+# objects and the link's files in tmp/. A change of type never needs make clean:
+# each type builds only what changed in its own folder. make release sets it.
+BUILD_TYPE ?= debug
+ifeq ($(filter debug release,$(BUILD_TYPE)),)
+$(error BUILD_TYPE is debug or release, not $(BUILD_TYPE))
+endif
+OUT_DIR := $(BUILD_DIR)/$(BUILD_TYPE)
+TMP_DIR := $(OUT_DIR)/tmp
 
 # A file list and every file it names. Paths in a .lst are relative to the .lst.
 # Defined before banks.mk: make expands a rule's prerequisites when it reads the rule.
@@ -35,19 +44,17 @@ SAY := @echo
 endif
 
 CC = $(call Z88DK_RUN,$(CURDIR)) zcc
-# OPT_FLAGS is empty in every build except make release, which sets the deeper
-# register allocator search. That search makes compiling much slower.
-OPT_FLAGS ?=
+# The release build sets the deeper register allocator search. That search makes
+# compiling much slower.
+OPT_FLAGS := $(if $(filter release,$(BUILD_TYPE)),--max-allocs-per-node200000)
 CFLAGS = +zxn -vn -startup=1 -clib=sdcc_iy -SO3 --opt-code-size $(OPT_FLAGS) \
 	-I$(SP_LIB_ABS)/src -pragma-include:$(CURDIR)/zpragma.inc $(SP_PRAGMAS)
 
 .PHONY: all release dirs clean
-all: $(BUILD_DIR)/$(NAME).nex
+all: $(OUT_DIR)/$(NAME).nex
 
-# A release build compiles everything again, with the deeper allocator search.
 release:
-	$(Q)$(MAKE) clean
-	$(Q)$(MAKE) all OPT_FLAGS=--max-allocs-per-node200000
+	$(Q)$(MAKE) all BUILD_TYPE=release
 
 dirs:
 	$(Q)mkdir -p $(TMP_DIR)
@@ -57,7 +64,7 @@ $(TMP_DIR)/main.o: $(call sp_lst_files,src/main.lst) $(SP_ASSETS_main) $(DEPS) |
 	$(Q)$(CC) $(CFLAGS) -c @src/main.lst -o$@
 
 # The link runs inside TMP_DIR, where appmake writes the NEX and the bank files.
-$(BUILD_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+$(OUT_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(SP_BANK_OBJS)
 	$(SAY) "  LINK  $@"
 	$(Q)rm -f $(TMP_DIR)/$(NAME)_*.bin
 	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \

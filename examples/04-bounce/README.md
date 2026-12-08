@@ -31,6 +31,6 @@ cd examples/04-bounce
 make
 ```
 
-`make` writes `build/bounce.nex`. Copy it to the SD card and start it from the NextZXOS Browser or with `.nexload bounce.nex`.
+`make` writes `build/debug/bounce.nex`. Copy it to the SD card and start it from the NextZXOS Browser or with `.nexload bounce.nex`.
 
 To make a project like this one from nothing, use the commands in [docs/getting-started.md](../../docs/getting-started.md): `sp.py new bounce --empty`, `sp.py bank add fx 40`, then `sp.py lib add FUNCTION main` for each library function in `src/main.lst`. The program's own files are the sources in `src/`, the PNG files in `art/` and the graphics rules in the `Makefile`. Add `art.asm` to `src/main.lst` and `fx.c` to `src/fx/fx.lst` by hand. [docs/tools.md](../../docs/tools.md) describes every `sp.py` command.

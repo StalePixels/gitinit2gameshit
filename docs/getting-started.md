@@ -9,7 +9,7 @@ The framework is the git repository `gitinit2gameshit` (Git Init to Games Hit). 
 - Docker, with the image `z88dk/z88dk:latest` (`docker pull z88dk/z88dk:latest`). The build runs z88dk's `zcc` with zsdcc in this image. Nothing of z88dk needs to be installed on your computer.
 - GNU make and a POSIX shell.
 - Python 3.9 or later, for `sp.py`.
-- git and SSH access to GitHub, unless you use a framework checkout that you already have (`--lib-path`) or a copy of the framework (`--no-git`). The framework submodule is added over SSH.
+- git and a network connection, unless you use a framework checkout that you already have (`--lib-path`) or a copy of the framework (`--no-git`).
 
 ## Make a NEX program
 
@@ -21,7 +21,7 @@ make
 
 `new` makes the directory `mygame`, starts a git repository in it, and adds the framework as a submodule at `lib/gitinit2gameshit`. To use a framework checkout that you already have instead, add `--lib-path path/to/gitinit2gameshit`. To run no git command at all, add `--no-git`: `new` then copies the framework into `lib/gitinit2gameshit` and starts no repository.
 
-`make` writes `build/mygame.nex`. It prints one line for each step; `make V=1` prints the full Docker and `zcc` commands. `make release` cleans and builds again with the slower, deeper register allocation that a release needs ([tools.md](tools.md#sppy-new)). The program sets Layer 2 to 256x192, fills it with blue, draws coloured rectangle outlines and shows it. It then runs until the machine is reset.
+`make` writes `build/debug/mygame.nex`. It prints one line for each step; `make V=1` prints the full Docker and `zcc` commands. `make release` writes `build/release/mygame.nex`, with the slower, deeper register allocation that a release needs. Each build type has its own folder and builds only what changed in it ([tools.md](tools.md#sppy-new)). The program sets Layer 2 to 256x192, fills it with blue, draws coloured rectangle outlines and shows it. It then runs until the machine is reset.
 
 From now on, run `sp.py` from inside the project. With the submodule or `--no-git`, it is `lib/gitinit2gameshit/tools/sp.py`. With `--lib-path`, it is `tools/sp.py` in that checkout. The examples below use the submodule path:
 
@@ -37,7 +37,7 @@ cd mytool
 make
 ```
 
-`make` writes `build/mytool`, a dot command. It draws the same picture as the NEX, waits for SPACE, hides Layer 2 and returns to NextZXOS. A dot command name has at most 8 characters.
+`make` writes `build/debug/mytool`, a dot command. It draws the same picture as the NEX, waits for SPACE, hides Layer 2 and returns to NextZXOS. A dot command name has at most 8 characters.
 
 To start from an empty program instead, add `--empty` to `new`: `src/main.c` then has an empty `main()`, and `src/main.lst` has no library files. A NEX's empty `main()` loops forever, because a NEX has nothing to return to.
 
@@ -100,7 +100,7 @@ Main memory is small, so larger programs put code in 16K banks. Code in a bank r
        sp_far16(gfx_draw, SP_BANK16(GFX_BANK));
    ```
 
-5. Run `make` again. In the link map, `build/tmp/mygame.map`, `_gfx_draw` is at 0xC000 in section `BANK_40`, because `gfx.c` is the first file in `src/gfx/gfx.lst`.
+5. Run `make` again. In the link map, `build/debug/tmp/mygame.map`, `_gfx_draw` is at 0xC000 in section `BANK_40`, because `gfx.c` is the first file in `src/gfx/gfx.lst`.
 
 6. Run `python3 lib/gitinit2gameshit/tools/sp.py audit`. It reports each place where code in one bank, or in main memory, uses a function or data in another bank without `sp_far16` or one of the other calls in [mem.md](mem.md). The linker does not report this, and the program then jumps into whatever bank is mapped. See [tools.md](tools.md).
 
@@ -186,8 +186,8 @@ Read a NextReg with z88dk's `ZXN_READ_REG` from `<arch/zxn.h>`. The "Changes" li
 
 An emulator of the ZX Spectrum Next that runs NextZXOS from an SD card image runs both programs in the same way as a Next.
 
-- **NEX:** copy `build/mygame.nex` onto the SD card, or into the SD card image. Open it in the NextZXOS Browser, or type `.nexload mygame.nex` at the command line in its folder.
-- **Dot command:** copy `build/mytool` into the `/dot` folder of the SD card, with the name `MYTOOL` or `mytool`. Type `.mytool` at the command line.
+- **NEX:** copy `build/debug/mygame.nex` (or `build/release/mygame.nex`) onto the SD card, or into the SD card image. Open it in the NextZXOS Browser, or type `.nexload mygame.nex` at the command line in its folder.
+- **Dot command:** copy `build/debug/mytool` (or `build/release/mytool`) into the `/dot` folder of the SD card, with the name `MYTOOL` or `mytool`. Type `.mytool` at the command line.
 
 Do not copy files into an SD card image while an emulator has it open. Close the emulator first, or the card's file system can be damaged.
 

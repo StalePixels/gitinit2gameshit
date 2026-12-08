@@ -21,7 +21,7 @@ cd examples/03-snek
 make
 ```
 
-`make` builds `examples/03-snek/build/snek.nex`, with the `game` bank inside it. That is the only file you need to run the program. Everything else in `build/` is left over from the build and can be ignored.
+`make` builds `examples/03-snek/build/debug/snek.nex`, with the `game` bank inside it. That is the only file you need to run the program. Everything else in `build/` is left over from the build and can be ignored.
 
 ```
 python3 ../../tools/sp.py bank list

@@ -20,7 +20,7 @@ cd examples/02-hello
 make
 ```
 
-`make` builds `examples/02-hello/build/hello.nex`, which is the only file you need to run the program. Everything else in `build/` is left over from the build and can be ignored.
+`make` builds `examples/02-hello/build/debug/hello.nex`, which is the only file you need to run the program. Everything else in `build/` is left over from the build and can be ignored.
 
 The project has the same files as 01-keys, and `src/main.lst` lists the same library functions. The C library functions, which include `toupper`, `strcpy` and the others, are not in `src/main.lst`. They are part of z88dk, and the linker takes them from z88dk's library.
 

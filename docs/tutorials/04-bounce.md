@@ -21,7 +21,7 @@ cd examples/04-bounce
 make
 ```
 
-`make` converts the PNG files in `art/`, compiles main memory and the `fx` bank, and builds `examples/04-bounce/build/bounce.nex`. The bank and the converted art are both inside the NEX, so that one file is all you need to run the program. The files in `build/art/` are only used during the build, like everything else in `build/`.
+`make` converts the PNG files in `art/`, compiles main memory and the `fx` bank, and builds `examples/04-bounce/build/debug/bounce.nex`. The bank and the converted art are both inside the NEX, so that one file is all you need to run the program. The files in `build/art/` are only used during the build, like everything else in `build/`.
 
 ## From PNG files to sprite patterns
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- `sp.py new` adds the framework submodule from `https://github.com/StalePixels/gitinit2gameshit.git`, so it needs no SSH access to GitHub ([docs/tools.md](docs/tools.md#sppy-new)).
+- The `Makefile` that `sp.py new` makes, and every example's, has one folder per build type: `make` builds in `build/debug/` and `make release` in `build/release/`, each with its own objects and link map in `tmp/`, and the program has the same name in both. Each type builds only what changed in its own folder, so a change of type needs no clean. `sp.py audit` reads the link map of every type ([docs/tools.md](docs/tools.md#sppy-new)).
+- **Projects made before 0.1.1 must update their build.** `sp.py` writes a project's `Makefile` only at `sp.py new`, so an older project still builds into `build/` and `build/tmp/`, and its `release` target still runs `make clean` first. Run `tools/sp_upgrade.py` in the project's folder: it upgrades the `Makefile` and lists every script, test and doc that names an old build path, for you to move to the type's folder.
+- `tools/sp_upgrade.py`: a tool that upgrades your project to the framework's version. For now it upgrades the `Makefile`, with a three-way merge that keeps your own changes, and lists old build paths. It shows each change as a diff and asks before it writes. `sp.py new` writes the framework version into the `Makefile`, and the tool writes the version it upgraded to ([docs/tools.md](docs/tools.md#sp_upgradepy)).
+
 ## 0.1.0
 
 First draft.
