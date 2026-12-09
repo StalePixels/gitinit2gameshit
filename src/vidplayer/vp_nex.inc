@@ -30,6 +30,7 @@
 #define VP_NEX_FRAGMENTS 128
 #endif
 
+INCLUDE "config_zxn_private.inc"
 INCLUDE "vidplayer/vp_isr.inc"
 INCLUDE "vidplayer/vp_common.inc"
 
@@ -87,11 +88,11 @@ _vp_nex_run:
    ; save the caller's MMU2 to MMU7
 
    ld hl,vp_mmu
-   ld d,0x52
+   ld d,__REG_MMU2
 
 vnr_save:
 
-   ld bc,0x243b
+   ld bc,__IO_NEXTREG_REG
    out (c),d
    inc b
    in a,(c)
@@ -99,22 +100,22 @@ vnr_save:
    inc hl
    inc d
    ld a,d
-   cp 0x58
+   cp __REG_MMU7 + 1
    jr nz, vnr_save
 
    ; map the sound buffer and the player
 
    ld a,(_vp_nex_page_audio)
-   nextreg 0x52,a
+   nextreg __REG_MMU2,a
 
    ld a,(_vp_nex_page_player)
-   nextreg 0x54,a
+   nextreg __REG_MMU4,a
    inc a
-   nextreg 0x55,a
+   nextreg __REG_MMU5,a
    inc a
-   nextreg 0x56,a
+   nextreg __REG_MMU6,a
    inc a
-   nextreg 0x57,a
+   nextreg __REG_MMU7,a
 
    ld sp,vp_stack_top
 
@@ -132,8 +133,8 @@ vnr_save:
    ld a,+(vectors & 0xffff) / 256
    ld i,a
 
-   ld bc,0x243b
-   ld a,0xc0
+   ld bc,__IO_NEXTREG_REG
+   ld a,__REG_INTERRUPT_CONTROL
    out (c),a
    inc b
    in a,(c)
@@ -141,7 +142,7 @@ vnr_save:
 
    and 0x1e
    inc a
-   nextreg 0xc0,a              ; hw im2 mode
+   nextreg __REG_INTERRUPT_CONTROL,a ; hw im2 mode
 
    im 2
 
@@ -175,7 +176,7 @@ vnr_play:
    ld e,l
 
    ld a,(vp_old_c0)
-   nextreg 0xc0,a              ; caller's interrupt mode bit
+   nextreg __REG_INTERRUPT_CONTROL,a ; caller's interrupt mode bit
 
    im 1
 
@@ -186,22 +187,22 @@ vnr_play:
 
    ld hl,vp_mmu
    ld a,(hl)
-   nextreg 0x52,a
+   nextreg __REG_MMU2,a
    inc hl
    ld a,(hl)
-   nextreg 0x53,a
+   nextreg __REG_MMU3,a
    inc hl
    ld a,(hl)
-   nextreg 0x54,a
+   nextreg __REG_MMU4,a
    inc hl
    ld a,(hl)
-   nextreg 0x55,a
+   nextreg __REG_MMU5,a
    inc hl
    ld a,(hl)
-   nextreg 0x56,a
+   nextreg __REG_MMU6,a
    inc hl
    ld a,(hl)
-   nextreg 0x57,a
+   nextreg __REG_MMU7,a
 
    ld sp,(vp_sp)
    pop ix

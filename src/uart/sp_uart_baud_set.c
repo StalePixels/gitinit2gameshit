@@ -1,6 +1,7 @@
 #include <arch/zxn.h>
 #include <z80.h>
 #include "uart/uart.h"
+#include "zxn/zxn.h"
 
 /* UART clock for each video timing mode, NextReg 0x11 bits 2:0 */
 static const uint32_t clocks[8] = {
@@ -18,7 +19,7 @@ bool sp_uart_baud_set(uint32_t rate)
 
     /* Port 0x153B: keep the UART select (bit 6) and set prescaler bits
        16:14 to 0 (bit 4 says they are written). */
-    z80_outp(0x153B, (z80_inp(0x153B) & 0x40) | 0x10);
+    z80_outp(SP_IO_UART_SELECT, (z80_inp(SP_IO_UART_SELECT) & 0x40) | 0x10);
     IO_UART_BAUD_RATE = (uint8_t)(prescaler & 0x7F);
     IO_UART_BAUD_RATE = (uint8_t)((prescaler >> 7) & 0x7F) | 0x80;
 

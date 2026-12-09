@@ -13,10 +13,10 @@
 #include <arch/zxn/esxdos.h>
 
 #include "vp_nex.h"
+#include "zxn/zxn.h"
 
-__sfr __at 0x6b IO_DMA;
-__sfr __banked __at 0x193b IO_CTC_1;
-__sfr __banked __at 0x1a3b IO_CTC_2;
+__sfr __banked __at SP_IO_CTC_1 IO_CTC_1;
+__sfr __banked __at SP_IO_CTC_2 IO_CTC_2;
 
 struct vpi vp_nex_info;
 uint32_t vp_nex_frames;
@@ -36,8 +36,8 @@ static uint32_t sum, total;
 static uint16_t n;
 static uint8_t i, old6, r;
 
-#define WORLD_IN()   ZXN_NEXTREGA(0x51, vp_nex_world)
-#define WORLD_OUT()  ZXN_NEXTREGA(0x51, mmu1)
+#define WORLD_IN()   ZXN_NEXTREGA(REG_MMU1, vp_nex_world)
+#define WORLD_OUT()  ZXN_NEXTREGA(REG_MMU1, mmu1)
 
 // sectors as card address units: blocks, or bytes on a byte-addressed card
 
@@ -49,7 +49,7 @@ static uint32_t units(uint32_t s)
 
 static void page_fill(uint8_t page, uint8_t v)
 {
-   ZXN_NEXTREGA(0x56, page);
+   ZXN_NEXTREGA(REG_MMU6, page);
    memset((void *)0xc000, v, 8192);
 }
 
@@ -57,13 +57,13 @@ static void page_fill(uint8_t page, uint8_t v)
 
 static void palette_fixed(uint8_t ctrl)
 {
-   ZXN_NEXTREGA(0x43, ctrl);
-   ZXN_NEXTREG(0x40, 0);
+   ZXN_NEXTREGA(REG_PALETTE_CONTROL, ctrl);
+   ZXN_NEXTREG(REG_PALETTE_INDEX, 0);
 
    i = 0;
    do
    {
-      ZXN_NEXTREGA(0x41, i);
+      ZXN_NEXTREGA(REG_PALETTE_VALUE_8, i);
    }
    while (++i);
 }
@@ -74,23 +74,23 @@ uint8_t vp_nex_init(const struct vp_nex_pages *pages)
 
    vp_nex_world = pages->world;
    audio = pages->audio;
-   mmu1 = ZXN_READ_REG(0x51);
+   mmu1 = ZXN_READ_REG(REG_MMU1);
 
-   ZXN_NEXTREG(0x07, 0x03);    // 28 MHz
+   ZXN_NEXTREG(REG_TURBO_MODE, __RTM_28MHZ);
 
    IO_CTC_1 = 0x03;            // reset
    IO_CTC_1 = 0x03;
    IO_CTC_2 = 0x03;
    IO_CTC_2 = 0x03;
 
-   IO_DMA = 0x83;              // disable
+   IO_DMA = D_DISABLE_DMA;
    IO_DMA = 0xc3;              // reset
 
    // the player's information block, from the first player page
 
-   old6 = ZXN_READ_REG(0x56);
+   old6 = ZXN_READ_REG(REG_MMU6);
 
-   ZXN_NEXTREGA(0x56, pages->player);
+   ZXN_NEXTREGA(REG_MMU6, pages->player);
    memcpy(&vp_nex_info, (void *)(0xc000 + 0x1300), sizeof(vp_nex_info));
 
    // both Layer 2 buffers black, the sound buffer silent
@@ -103,33 +103,33 @@ uint8_t vp_nex_init(const struct vp_nex_pages *pages)
 
    page_fill(audio, 0x80);
 
-   ZXN_NEXTREGA(0x56, old6);
+   ZXN_NEXTREGA(REG_MMU6, old6);
 
    // Layer 2 palettes 0 and 1: the fixed palette
 
-   palette_fixed(0x10);
-   palette_fixed(0x50);
+   palette_fixed(RPC_SELECT_LAYER_2_PALETTE_0);
+   palette_fixed(RPC_SELECT_LAYER_2_PALETTE_1);
 
    // display: as PLAYVID's state.c sets it for playback
 
-   ZXN_NEXTREGA(0x06, ZXN_READ_REG(0x06) & 0x47);   // hotkeys off
-   ZXN_NEXTREG(0x15, 0x02);                         // sprites off, S L U
-   ZXN_NEXTREG(0x14, 0x00);                         // global transparent colour
-   ZXN_NEXTREG(0x4a, 0x00);                         // fallback colour
-   ZXN_NEXTREG(0x43, 0x50);                         // show L2 palette 0, write L2 palette 1
-   ZXN_NEXTREG(0x40, 0x00);                         // palette index: the players never set it
-   ZXN_NEXTREGA(0x12, pages->layer2 >> 1);          // shown Layer 2 bank
-   ZXN_NEXTREGA(0x70, vp_nex_info.mode);
-   ZXN_NEXTREGA(0x17, vp_nex_info.scroll_y);
-   ZXN_NEXTREGA(0x16, vp_nex_info.scroll_x_lsb);
-   ZXN_NEXTREGA(0x71, vp_nex_info.scroll_x_msb & 0x01);
-   ZXN_NEXTREGA(0x68, ZXN_READ_REG(0x68) | 0x80);   // ULA off
-   ZXN_NEXTREGA(0x69, ZXN_READ_REG(0x69) | 0x80);   // Layer 2 on
-   ZXN_NEXTREG(0x1c, 0x01);                         // Layer 2 clip window
-   ZXN_NEXTREGA(0x18, vp_nex_info.clip_x1);
-   ZXN_NEXTREGA(0x18, vp_nex_info.clip_x2);
-   ZXN_NEXTREGA(0x18, vp_nex_info.clip_y1);
-   ZXN_NEXTREGA(0x18, vp_nex_info.clip_y2);
+   ZXN_NEXTREGA(REG_PERIPHERAL_2, ZXN_READ_REG(REG_PERIPHERAL_2) & 0x47);   // hotkeys off
+   ZXN_NEXTREG(REG_SPRITE_LAYER_SYSTEM, 0x02);                              // sprites off, S L U
+   ZXN_NEXTREG(REG_GLOBAL_TRANSPARENCY_COLOR, 0x00);                        // global transparent colour
+   ZXN_NEXTREG(REG_FALLBACK_COLOR, 0x00);                                   // fallback colour
+   ZXN_NEXTREG(REG_PALETTE_CONTROL, RPC_SELECT_LAYER_2_PALETTE_1);          // show L2 palette 0, write L2 palette 1
+   ZXN_NEXTREG(REG_PALETTE_INDEX, 0x00);                                    // palette index: the players never set it
+   ZXN_NEXTREGA(REG_LAYER_2_RAM_BANK, pages->layer2 >> 1);                  // shown Layer 2 bank
+   ZXN_NEXTREGA(REG_LAYER_2_CONTROL, vp_nex_info.mode);
+   ZXN_NEXTREGA(REG_LAYER_2_OFFSET_Y, vp_nex_info.scroll_y);
+   ZXN_NEXTREGA(REG_LAYER_2_OFFSET_X, vp_nex_info.scroll_x_lsb);
+   ZXN_NEXTREGA(REG_LAYER_2_OFFSET_X_MSB, vp_nex_info.scroll_x_msb & 0x01);
+   ZXN_NEXTREGA(REG_ULA_CONTROL, ZXN_READ_REG(REG_ULA_CONTROL) | RUC_DISABLE_ULA_OUTPUT);
+   ZXN_NEXTREGA(REG_DISPLAY_CONTROL, ZXN_READ_REG(REG_DISPLAY_CONTROL) | RDC_ENABLE_LAYER_2);
+   ZXN_NEXTREG(REG_CLIP_WINDOW_CONTROL, RCWC_RESET_LAYER_2_CLIP_INDEX);
+   ZXN_NEXTREGA(REG_CLIP_WINDOW_LAYER_2, vp_nex_info.clip_x1);
+   ZXN_NEXTREGA(REG_CLIP_WINDOW_LAYER_2, vp_nex_info.clip_x2);
+   ZXN_NEXTREGA(REG_CLIP_WINDOW_LAYER_2, vp_nex_info.clip_y1);
+   ZXN_NEXTREGA(REG_CLIP_WINDOW_LAYER_2, vp_nex_info.clip_y2);
 
    // the play page: pages, player variables, player entry
 
@@ -139,13 +139,13 @@ uint8_t vp_nex_init(const struct vp_nex_pages *pages)
    vp_nex_page_player = pages->player;
 
    video_player_vars.w_layer2_page = pages->layer2 + 16;   // the buffer not shown
-   video_player_vars.w_layer2_palette = 0x50;
+   video_player_vars.w_layer2_palette = RPC_SELECT_LAYER_2_PALETTE_1;
 
    // entry: +6 HDMI, +3 60 Hz, +2 stereo (sound on)
 
    i = 2;
-   if ((ZXN_READ_REG(0x11) & 0x07) == 0x07) i += 6;
-   if (ZXN_READ_REG(0x05) & 0x04) i += 3;
+   if ((ZXN_READ_REG(REG_VIDEO_TIMING) & 0x07) == 0x07) i += 6;
+   if (ZXN_READ_REG(REG_PERIPHERAL_1) & RP1_RATE_60) i += 3;
    vp_nex_entry = i;
 
    WORLD_OUT();
@@ -309,9 +309,9 @@ uint8_t vp_nex_play(uint32_t first, uint32_t count, uint8_t keys)
 
    // silent sound buffer
 
-   old6 = ZXN_READ_REG(0x56);
+   old6 = ZXN_READ_REG(REG_MMU6);
    page_fill(audio, 0x80);
-   ZXN_NEXTREGA(0x56, old6);
+   ZXN_NEXTREGA(REG_MMU6, old6);
 
    if (esx_disk_stream_start(&entry) == 0) return VP_NEX_STREAM;
 

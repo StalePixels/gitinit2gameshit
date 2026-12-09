@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "input/input.h"
+#include "zxn/zxn.h"
 
 /* sp_mouse_read and sp_mouse_buttons_update in one routine. Port 0xFBDF X
  * counts up moving right; port 0xFFDF Y counts up moving up. Both wrap at
@@ -23,11 +24,11 @@ __asm
     push de                     ; width - 1
     ld iy,#0
     add iy,sp                   ; (iy+0) = width - 1, (iy+2) = height - 1
-    ld a,#0xFB
-    in a,(#0xDF)                ; port 0xFBDF: X count
+    ld a,#SP_IO_MOUSE_X >> 8
+    in a,(#SP_IO_MOUSE_X & 0xFF) ; X count
     ld e,a
-    ld a,#0xFF
-    in a,(#0xDF)                ; port 0xFFDF: Y count
+    ld a,#SP_IO_MOUSE_Y >> 8
+    in a,(#SP_IO_MOUSE_Y & 0xFF) ; Y count
     ld d,a
     push bc                     ; m
     ld h,b
@@ -149,10 +150,10 @@ sp_mouse_update_y_ok:
     add hl,de                   ; hl = &m->held
 
 sp_mouse_update_buttons:
-    ld a,#0xFA
-    in a,(#0xDF)                ; port 0xFADF: buttons, 0 = down
+    ld a,#SP_IO_MOUSE_BUTTONS >> 8
+    in a,(#SP_IO_MOUSE_BUTTONS & 0xFF) ; buttons, 0 = down
     cpl
-    and a,#0x07                 ; SP_MOUSE_RIGHT | SP_MOUSE_LEFT | SP_MOUSE_MIDDLE
+    and a,#SP_MOUSE_RIGHT | SP_MOUSE_LEFT | SP_MOUSE_MIDDLE
     ld e,(hl)                   ; e = held before
     ld (hl),a                   ; m->held
     ld d,a

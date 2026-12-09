@@ -36,7 +36,7 @@ __asm
     ld      ixl,a                   ; IXL = low byte of src, until the loop
     call    _z80_get_int_state      ; L = interrupt state
     di
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
     ld      h,a                     ; H = port 0x123B value to put back
@@ -94,7 +94,7 @@ sp_l2_cbm_col:
     jr      z,sp_l2_cbm_next
     ld      e,a                     ; past column 63: the next 16K part
     ld      a,iyl
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     out     (c),a
     ld      b,#0
     ld      a,e
@@ -104,7 +104,7 @@ sp_l2_cbm_next:
     pop     hl
     pop     iy
     pop     ix
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     ld      a,#0x10
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
@@ -127,7 +127,7 @@ sp_l2_cbm_next:
     ld      ixl,a                   ; IXL = low byte of src, until the loop
     call    _z80_get_int_state      ; L = interrupt state
     di
-    ld      bc,#0x243B
+    ld      bc,#__IO_NEXTREG_REG
     ld      a,#0x50 + SP_L2_MMU_SLOT
     out     (c),a
     inc     b
@@ -154,7 +154,7 @@ sp_l2_cbm_next:
     and     a,#0x07
     or      a,b                     ; A = x / 32, the 8K page inside Layer 2
     add     a,c
-    nextreg 0x50 + SP_L2_MMU_SLOT,a
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a
     inc     a
     ld      c,a                     ; C = the next page
     ld      a,e
@@ -196,7 +196,7 @@ sp_l2_cbm_col:
     ld      a,e
     jr      nz,sp_l2_cbm_next
     ld      a,iyl                   ; past column 31 of the page: the next page
-    nextreg 0x50 + SP_L2_MMU_SLOT,a
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a
     ld      a,b
     sub     a,#0x20
     ld      b,a
@@ -208,7 +208,7 @@ sp_l2_cbm_next:
     pop     iy
     pop     ix
     ld      a,h
-    nextreg 0x50 + SP_L2_MMU_SLOT,a ; the slot page back
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
     jp      _z80_set_int_state_fastcall
 #endif
 __endasm;

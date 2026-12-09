@@ -58,6 +58,7 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | `src/rand` | [docs/rand.md](docs/rand.md) |
 | `src/vidplayer` | [docs/vidplayer.md](docs/vidplayer.md) |
 | `src/cache` | [docs/cache.md](docs/cache.md) |
+| `src/zxn` | [docs/zxn.md](docs/zxn.md) |
 | `tools` | [docs/tools.md](docs/tools.md) |
 | `tools` (graphics) | [docs/gfx.md](docs/gfx.md) |
 | `tools` (data files) | [docs/tools.md](docs/tools.md#sp_dfpy) |

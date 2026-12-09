@@ -91,14 +91,14 @@ A dot command returns to NextZXOS, which then keeps using whatever screen, palet
 From [`src/main.c`](../../examples/05-doodle/src/main.c):
 
 ```c
-    old_layers = ZXN_READ_REG(NR_SPRITE_LAYERS);
-    old_transp = ZXN_READ_REG(NR_SPRITE_TRANSPARENCY);
-    old_l2ctl = ZXN_READ_REG(NR_L2_CONTROL);
-    l2_was_on = ZXN_READ_REG(NR_DISPLAY_CONTROL_1) & 0x80;
+    old_layers = ZXN_READ_REG(REG_SPRITE_LAYER_SYSTEM);
+    old_transp = ZXN_READ_REG(REG_SPRITE_TRANSPARENCY_INDEX);
+    old_l2ctl = ZXN_READ_REG(REG_LAYER_2_CONTROL);
+    l2_was_on = ZXN_READ_REG(REG_DISPLAY_CONTROL) & RDC_ENABLE_LAYER_2;
     sp_pal_9bit_save(RPC_SELECT_LAYER_2_PALETTE_0, 0, saved_pal, 0);
 ```
 
-- `ZXN_READ_REG` from z88dk's `<arch/zxn.h>` reads a NextReg. The program reads the sprite and layers register (0x15), the sprite transparent index (0x4B), the Layer 2 mode and palette offset (0x70), and bit 7 of NextReg 0x69. Bit 7 tells whether Layer 2 is on.
+- `ZXN_READ_REG` from z88dk's `<arch/zxn.h>` reads a NextReg, and the `REG_` and `RDC_` names come from the same header. The program reads the sprite and layers register (0x15), the sprite transparent index (0x4B), the Layer 2 mode and palette offset (0x70), and bit 7 of NextReg 0x69 (`RDC_ENABLE_LAYER_2`). Bit 7 tells whether Layer 2 is on.
 - [`sp_pal_9bit_save`](../palette.md#sp_pal_9bit_save) reads the whole first Layer 2 palette into `saved_pal[512]`: a count of 0 means all 256 entries, 2 bytes each.
 
 ## A palette made in code
@@ -229,14 +229,14 @@ From [`src/main.c`](../../examples/05-doodle/src/main.c):
     sp_spr_layers_set(old_layers);
     sp_spr_transparency_set(old_transp);
     sp_pal_9bit_load(RPC_SELECT_LAYER_2_PALETTE_0, 0, saved_pal, 0);
-    sp_l2_mode_set(old_l2ctl & 0x30, old_l2ctl & 0x0F);
+    sp_l2_mode_set(old_l2ctl & 0x30, old_l2ctl & RL2C_PALETTE_OFFSET_MASK);
     if (!l2_was_on) sp_l2_hide();
     return 0;
 ```
 
 - [`sp_spr_hide_all(0, 0)`](../sprite.md#sp_spr_hide_all) hides every sprite, the pointer included.
 - The sprite settings and the Layer 2 palette go back to the saved values.
-- [`sp_l2_mode_set`](../layer2.md#sp_l2_mode_set) restores the Layer 2 resolution and the palette offset. Both come from the value saved in `old_l2ctl`. The resolution is bits 5:4 of NextReg 0x70. `SP_L2_MODE_256` is 0x00, `SP_L2_MODE_320` is 0x10 and `SP_L2_MODE_640` is 0x20. So `old_l2ctl & 0x30` is the first argument. The palette offset is bits 3:0, so `old_l2ctl & 0x0F` is the second argument.
+- [`sp_l2_mode_set`](../layer2.md#sp_l2_mode_set) restores the Layer 2 resolution and the palette offset. Both come from the value saved in `old_l2ctl`. The resolution is bits 5:4 of NextReg 0x70. `SP_L2_MODE_256` is 0x00, `SP_L2_MODE_320` is 0x10 and `SP_L2_MODE_640` is 0x20. So `old_l2ctl & 0x30` is the first argument. The palette offset is bits 3:0, `RL2C_PALETTE_OFFSET_MASK` (0x0F), so `old_l2ctl & RL2C_PALETTE_OFFSET_MASK` is the second argument.
 - Layer 2 is turned off only if it was off when the program started.
 
 The Layer 2 pixels are not saved. After the program ends, Layer 2 memory still holds the drawing, but it is not shown unless Layer 2 was on before.

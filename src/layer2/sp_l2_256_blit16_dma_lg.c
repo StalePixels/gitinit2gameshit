@@ -35,11 +35,11 @@ __asm
     di
     push    hl
     ld      hl,#sp_l2_256_b16dl_prog
-    ld      bc,#0x0A6B              ; 10 bytes to port 0x6B
+    ld      bc,#0x0A00 | __IO_DMA   ; 10 bytes to port 0x6B
     otir                            ; the fixed program
     pop     hl
 #ifndef dotn
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
     ld      h,a                     ; H = port 0x123B value to put back
@@ -73,7 +73,7 @@ sp_l2_256_b16dl_end:
     and     a,#0x20                 ; SP_DMA_STATUS_NOT_END: 0 at the end of the block
     jr      nz,sp_l2_256_b16dl_end
     pop     hl                      ; H = port value, L = interrupt state
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     ld      a,#0x10
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
@@ -88,7 +88,7 @@ sp_l2_256_b16dl_two:
     add     a,#16
     ld      e,a                     ; E = rows in this part: the first row of the next run
     pop     af                      ; A = the write for the next part
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     out     (c),a
     ld      c,#0x6B
     ld      d,#0                    ; row 0 of the next part
@@ -96,7 +96,7 @@ sp_l2_256_b16dl_two:
     call    sp_l2_256_b16dl_from    ; the rows in the next part
     jr      sp_l2_256_b16dl_end
 #else
-    ld      bc,#0x243B
+    ld      bc,#__IO_NEXTREG_REG
     ld      a,#0x50 + SP_L2_MMU_SLOT
     out     (c),a
     inc     b
@@ -118,7 +118,7 @@ sp_l2_256_b16dl_two:
     rlca
     and     a,#0x07                 ; A = y / 32, the 8K page inside Layer 2
     add     a,b
-    nextreg 0x50 + SP_L2_MMU_SLOT,a
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a
     inc     a
     ld      b,a                     ; B = the next page
     ld      c,#0x6B
@@ -141,7 +141,7 @@ sp_l2_256_b16dl_end:
     jr      nz,sp_l2_256_b16dl_end
     pop     hl                      ; H = slot page, L = interrupt state
     ld      a,h
-    nextreg 0x50 + SP_L2_MMU_SLOT,a ; the slot page back
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
     jp      _z80_set_int_state_fastcall
 sp_l2_256_b16dl_two:
     inc     a                       ; A = rows in the next page, 1-15: the first row of this run
@@ -153,7 +153,7 @@ sp_l2_256_b16dl_two:
     add     a,#16
     ld      e,a                     ; E = rows in this page: the first row of the next run
     pop     af                      ; A = the next page
-    nextreg 0x50 + SP_L2_MMU_SLOT,a
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a
     ld      a,d
     sub     a,#0x20
     ld      d,a                     ; row 0 of the next page

@@ -22,11 +22,6 @@
 #define ROTATE_STEP 5     /* entries a press of P moves the palette */
 #define SPRITE_OFFSET 32   /* screen origin in sprite coordinates */
 
-#define NR_SPRITE_LAYERS 0x15
-#define NR_SPRITE_TRANSPARENCY 0x4B
-#define NR_L2_CONTROL 0x70
-#define NR_DISPLAY_CONTROL_1 0x69
-
 art_cmd_t art_cmd;
 
 static uint16_t rainbow[COLOURS + 1];
@@ -90,10 +85,10 @@ int main(void)
     int16_t lx = 0, ly = 0;
     uint8_t old_layers, old_transp, old_l2ctl, l2_was_on;
 
-    old_layers = ZXN_READ_REG(NR_SPRITE_LAYERS);
-    old_transp = ZXN_READ_REG(NR_SPRITE_TRANSPARENCY);
-    old_l2ctl = ZXN_READ_REG(NR_L2_CONTROL);
-    l2_was_on = ZXN_READ_REG(NR_DISPLAY_CONTROL_1) & 0x80;
+    old_layers = ZXN_READ_REG(REG_SPRITE_LAYER_SYSTEM);
+    old_transp = ZXN_READ_REG(REG_SPRITE_TRANSPARENCY_INDEX);
+    old_l2ctl = ZXN_READ_REG(REG_LAYER_2_CONTROL);
+    l2_was_on = ZXN_READ_REG(REG_DISPLAY_CONTROL) & RDC_ENABLE_LAYER_2;
     sp_pal_9bit_save(RPC_SELECT_LAYER_2_PALETTE_0, 0, saved_pal, 0);
 
     make_arrow();
@@ -154,7 +149,7 @@ int main(void)
     sp_spr_layers_set(old_layers);
     sp_spr_transparency_set(old_transp);
     sp_pal_9bit_load(RPC_SELECT_LAYER_2_PALETTE_0, 0, saved_pal, 0);
-    sp_l2_mode_set(old_l2ctl & 0x30, old_l2ctl & 0x0F);
+    sp_l2_mode_set(old_l2ctl & 0x30, old_l2ctl & RL2C_PALETTE_OFFSET_MASK);
     if (!l2_was_on) sp_l2_hide();
     return 0;
 }

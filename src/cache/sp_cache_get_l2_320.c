@@ -1,8 +1,9 @@
 #include <stdint.h>
+#include <arch/zxn.h>
 #include "cache/cache.h"
 
 /* The zxnDMA port, written with OUT (n),A and read with IN A,(n). */
-__sfr __at 0x6b L2_DMA;
+__sfr __at __IO_DMA L2_DMA;
 
 #define L2_READ_STATUS  0xBF
 #define L2_NOT_END      0x20   /* status bit 5: 1 until the end of the block */

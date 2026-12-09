@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <arch/zxn.h>
 #include "irq/irq.h"
 
 /* The handler pointer that sp_irq_isr calls, in sp_irq_isr.asm. */
@@ -53,22 +54,22 @@ sp_irq_im2_on_fill:
     ld i,a
 
     ; NextReg 0xC0: bits 7:5 vector, bit 3 stackless nmi kept, bit 0 = hw im2
-    ld bc,#0x243B
-    ld a,#0xC0
+    ld bc,#__IO_NEXTREG_REG
+    ld a,#REG_INTERRUPT_CONTROL
     out (c),a
     inc b
     in a,(c)
-    and a,#0x08
+    and a,#RIC_ENABLE_STACKLESS_NMI
     or a,e
-    or a,#0x01
-    nextreg 0xC0,a
+    or a,#RIC_MODE_HW_IM2
+    nextreg REG_INTERRUPT_CONTROL,a
 
-    nextreg 0xC4,#0x01          ; ULA interrupt only
-    nextreg 0xC5,#0x00          ; no ctc interrupts
-    nextreg 0xC6,#0x00          ; no uart interrupts
-    nextreg 0xC8,#0x03          ; clear status: line, ula
-    nextreg 0xC9,#0xFF          ; clear status: ctc 0-7
-    nextreg 0xCA,#0x77          ; clear status: uart 0 and 1
+    nextreg REG_INTERRUPT_ENABLE_0,#RI0_ULA ; ULA interrupt only
+    nextreg REG_INTERRUPT_ENABLE_1,#0x00 ; no ctc interrupts
+    nextreg REG_INTERRUPT_ENABLE_2,#0x00 ; no uart interrupts
+    nextreg REG_INTERRUPT_STATUS_0,#RI0_LINE | RI0_ULA ; clear status: line, ula
+    nextreg REG_INTERRUPT_STATUS_1,#0xFF ; clear status: ctc 0-7
+    nextreg REG_INTERRUPT_STATUS_2,#0x77 ; clear status: uart 0 and 1
 
     im 2
     ei
@@ -99,13 +100,13 @@ uint8_t sp_irq_im2_on(void *table, sp_irq_handler_t handler) __z88dk_callee
     im2_init(table);                     // I = table's high byte, IM 2
 
     // bits 7:5 vector, bit 3 stackless NMI kept, bit 0 hardware IM2
-    ZXN_WRITE_REG(0xC0, (ZXN_READ_REG(0xC0) & 0x08) | (uint8_t)(uint16_t)table | 0x01);
-    ZXN_WRITE_REG(0xC4, 0x01);           // ULA interrupt only
-    ZXN_WRITE_REG(0xC5, 0x00);           // no CTC interrupts
-    ZXN_WRITE_REG(0xC6, 0x00);           // no UART interrupts
-    ZXN_WRITE_REG(0xC8, 0x03);           // clear status: line, ULA
-    ZXN_WRITE_REG(0xC9, 0xFF);           // clear status: CTC 0-7
-    ZXN_WRITE_REG(0xCA, 0x77);           // clear status: UART 0 and 1
+    ZXN_WRITE_REG(REG_INTERRUPT_CONTROL, (ZXN_READ_REG(REG_INTERRUPT_CONTROL) & RIC_ENABLE_STACKLESS_NMI) | (uint8_t)(uint16_t)table | RIC_MODE_HW_IM2);
+    ZXN_WRITE_REG(REG_INTERRUPT_ENABLE_0, RI0_ULA);   // ULA interrupt only
+    ZXN_WRITE_REG(REG_INTERRUPT_ENABLE_1, 0x00);   // no CTC interrupts
+    ZXN_WRITE_REG(REG_INTERRUPT_ENABLE_2, 0x00);   // no UART interrupts
+    ZXN_WRITE_REG(REG_INTERRUPT_STATUS_0, RI0_LINE | RI0_ULA);   // clear status: line, ULA
+    ZXN_WRITE_REG(REG_INTERRUPT_STATUS_1, 0xFF);   // clear status: CTC 0-7
+    ZXN_WRITE_REG(REG_INTERRUPT_STATUS_2, 0x77);   // clear status: UART 0 and 1
     intrinsic_ei();
     return 0;
 }

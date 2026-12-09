@@ -30,7 +30,7 @@ __asm
     call    _z80_get_int_state      ; L = interrupt state
     di
 #ifndef dotn
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
     ld      h,a                     ; H = port 0x123B value to put back
@@ -65,7 +65,7 @@ sp_l2_256_b16_two:
     ld      b,#0
     call    sp_l2_256_b16_rows
     ex      (sp),hl                 ; H = the write for the next part, L = bytes; src on the stack
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     out     (c),h
     ld      c,l
     ld      b,#0
@@ -74,13 +74,13 @@ sp_l2_256_b16_two:
     call    sp_l2_256_b16_rows
 sp_l2_256_b16_end:
     pop     hl                      ; H = port value, L = interrupt state
-    ld      bc,#0x123B
+    ld      bc,#__IO_LAYER_2_CONFIG
     ld      a,#0x10
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
     jp      _z80_set_int_state_fastcall
 #else
-    ld      bc,#0x243B
+    ld      bc,#__IO_NEXTREG_REG
     ld      a,#0x50 + SP_L2_MMU_SLOT
     out     (c),a
     inc     b
@@ -102,7 +102,7 @@ sp_l2_256_b16_end:
     rlca
     and     a,#0x07                 ; A = y / 32, the 8K page inside Layer 2
     add     a,b
-    nextreg 0x50 + SP_L2_MMU_SLOT,a
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a
     inc     a
     ld      b,a                     ; B = the next page
     ld      a,d
@@ -126,7 +126,7 @@ sp_l2_256_b16_two:
     call    sp_l2_256_b16_rows
     ex      (sp),hl                 ; H = the next page, L = bytes; src on the stack
     ld      a,h
-    nextreg 0x50 + SP_L2_MMU_SLOT,a
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a
     ld      c,l
     ld      b,#0
     pop     hl                      ; HL = src
@@ -137,7 +137,7 @@ sp_l2_256_b16_two:
 sp_l2_256_b16_end:
     pop     hl                      ; H = slot page, L = interrupt state
     ld      a,h
-    nextreg 0x50 + SP_L2_MMU_SLOT,a ; the slot page back
+    nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
     jp      _z80_set_int_state_fastcall
 #endif
     ; BC bytes of rows, 16 per row, from HL to DE.

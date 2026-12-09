@@ -15,7 +15,7 @@ __asm
     cp a,#6
     jr z,sp_mmu_slot_map_refuse
     add a,#0x50                 ; NextReg 0x50 + slot
-    ld bc,#0x243B
+    ld bc,#__IO_NEXTREG_REG
     out (c),a
     inc b
     out (c),h

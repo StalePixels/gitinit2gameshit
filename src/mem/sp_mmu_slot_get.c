@@ -10,7 +10,7 @@ __asm
     cp a,#8
     jr nc,sp_mmu_slot_get_none
     add a,#0x50                 ; NextReg 0x50 + slot
-    ld bc,#0x243B
+    ld bc,#__IO_NEXTREG_REG
     out (c),a
     inc b
     in l,(c)

@@ -40,7 +40,7 @@ sp_dma_copy_ints:
     push bc                     ; dst
     push hl                     ; len
     ld hl,#sp_dma_copy_prog
-    ld bc,#0x026B               ; 2 bytes to port 0x6B
+    ld bc,#0x0200 | __IO_DMA     ; 2 bytes to port 0x6B
     otir                        ; disable, WR0
     out (c),e
     out (c),d                   ; port A address

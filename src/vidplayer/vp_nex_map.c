@@ -44,9 +44,9 @@ uint8_t vp_nex_open_map(uint32_t first, uint32_t sectors)
    last = first + sectors;
    if ((sp_nex_map_n == 0) || (last < first) || (last > (sp_nex_map_size >> 9))) return SP_NEX_MAP_END;
 
-   mmu1 = ZXN_READ_REG(0x51);
-   old6 = ZXN_READ_REG(0x56);
-   ZXN_NEXTREGA(0x51, vp_nex_world);
+   mmu1 = ZXN_READ_REG(REG_MMU1);
+   old6 = ZXN_READ_REG(REG_MMU6);
+   ZXN_NEXTREGA(REG_MMU1, vp_nex_world);
 
    // the card pieces of file sectors first to last - 1, contiguous ones joined
 
@@ -57,7 +57,7 @@ uint8_t vp_nex_open_map(uint32_t first, uint32_t sectors)
 
    for (k = 0; (k != sp_nex_map_n) && (start < last); ++k)
    {
-      ZXN_NEXTREGA(0x56, sp_nex_map_pages[k >> 10]);
+      ZXN_NEXTREGA(REG_MMU6, sp_nex_map_pages[k >> 10]);
       addr = *(uint32_t *)(0xc000 + (k & 1023) * 8);
       end = *(uint32_t *)(0xc000 + (k & 1023) * 8 + 4);
 
@@ -84,7 +84,7 @@ uint8_t vp_nex_open_map(uint32_t first, uint32_t sectors)
       start = end;
    }
 
-   ZXN_NEXTREGA(0x56, old6);
+   ZXN_NEXTREGA(REG_MMU6, old6);
 
    if ((r == 0) && ((r = put()) == 0))
    {
@@ -98,7 +98,7 @@ uint8_t vp_nex_open_map(uint32_t first, uint32_t sectors)
       vp_nex_frames = sectors / (uint32_t)vp_nex_info.frame_size;
    }
 
-   ZXN_NEXTREGA(0x51, mmu1);
+   ZXN_NEXTREGA(REG_MMU1, mmu1);
 
    return r;
 }

@@ -17,7 +17,7 @@ __asm
     jr nc,sp_mmu_pair_map_refuse
     ld l,b
     add a,#0x50                 ; NextReg 0x50 + slot
-    ld bc,#0x243B
+    ld bc,#__IO_NEXTREG_REG
     out (c),a
     inc b
     out (c),l

@@ -13,7 +13,7 @@ __asm
     pop de                      ; de = fn
     ex (sp),hl                  ; l = value, h = page; the return address goes back
     push hl
-    ld bc,#0x243B
+    ld bc,#__IO_NEXTREG_REG
     ld a,#0x56
     out (c),a
     inc b
@@ -32,23 +32,23 @@ __asm
     ld hl,#__z_page_table
     add hl,a
     ld a,(hl)
-    nextreg 0x56,a
+    nextreg __REG_MMU6,a
     inc hl
     ld a,(hl)
-    nextreg 0x57,a
+    nextreg __REG_MMU7,a
 #else
-    nextreg 0x56,a
+    nextreg __REG_MMU6,a
     inc a
-    nextreg 0x57,a
+    nextreg __REG_MMU7,a
 #endif
     ex de,hl
     call sp_far16_u8_call       ; hl = what fn returns
     inc sp
     pop de
     ld a,e
-    nextreg 0x56,a
+    nextreg __REG_MMU6,a
     ld a,d
-    nextreg 0x57,a
+    nextreg __REG_MMU7,a
     ret
 
 sp_far16_u8_call:

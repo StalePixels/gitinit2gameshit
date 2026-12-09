@@ -1,17 +1,19 @@
 # Changelog
 
-## 0.1.2
+## 0.2.0 - WIP
 
 - `sp_nex_map_read`: the `nop` that came before the first CRC read now comes after the second, so the token read gets its own byte from the port, which takes 16 T-states a byte ([docs/file.md](docs/file.md)).
+- New folder `zxn`: `zxn/zxn.h`, the Next names that z88dk does not give. It has ports (`SP_IO_KEMPSTON_1`, `SP_IO_MOUSE_X` and others), a 16-bit `SP_SYSVAR_FRAMES`, print control codes for `printf` (`SP_PRINT_INK`, `SP_PRINT_AT` and others), the two blend layer orders of NextReg 0x15, and sprite X helpers. It includes z88dk's `<arch/zxn.h>` and `<arch/zxn/sysvar.h>` ([docs/zxn.md](docs/zxn.md)).
+- The library and the examples name the ports, NextRegs, esxDOS calls and system variables they use, and the register bits that z88dk has names for, with z88dk's names or `zxn.h`'s in place of the numbers. Assembly files get z88dk's names from `config_zxn_private.inc`. The built code is the same.
 
-## 0.1.1
+## 0.1.1 - 20261209
 
 - `sp.py new` adds the framework submodule from `https://github.com/StalePixels/gitinit2gameshit.git`, so it needs no SSH access to GitHub ([docs/tools.md](docs/tools.md#sppy-new)).
 - The `Makefile` that `sp.py new` makes, and every example's, has one folder per build type: `make` builds in `build/debug/` and `make release` in `build/release/`, each with its own objects and link map in `tmp/`, and the program has the same name in both. Each type builds only what changed in its own folder, so a change of type needs no clean. `sp.py audit` reads the link map of every type ([docs/tools.md](docs/tools.md#sppy-new)).
 - **Projects made before 0.1.1 must update their build.** `sp.py` writes a project's `Makefile` only at `sp.py new`, so an older project still builds into `build/` and `build/tmp/`, and its `release` target still runs `make clean` first. Run `tools/sp_upgrade.py` in the project's folder: it upgrades the `Makefile` and lists every script, test and doc that names an old build path, for you to move to the type's folder.
 - `tools/sp_upgrade.py`: a tool that upgrades your project to the framework's version. For now it upgrades the `Makefile`, with a three-way merge that keeps your own changes, and lists old build paths. It shows each change as a diff and asks before it writes. `sp.py new` writes the framework version into the `Makefile`, and the tool writes the version it upgraded to ([docs/tools.md](docs/tools.md#sp_upgradepy)).
 
-## 0.1.0
+## 0.1.0 - 20261208
 
 First draft.
 

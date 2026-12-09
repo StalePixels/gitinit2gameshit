@@ -1,3 +1,4 @@
+#include <arch/zxn.h>
 #include "tilemap/tilemap.h"
 
 /* Copies the 96 characters of the ROM 3 font (0x3D00, codes 32-127, 8 bytes
@@ -14,21 +15,21 @@ __asm
     add hl,bc
     push hl                     ; destination: tile 32
 
-    ld a,#0x8E
+    ld a,#REG_SPECTRUM_128K_MAPPING
     call sp_font_rom_copy_read_reg
     ld e,a
-    in a,(0xE3)
+    in a,(__IO_DIVIDE_CONTROL)
     ld d,a
     pop hl
     push de                     ; saved NextReg 0x8E and port 0xE3
 
     ld a,e
-    and a,#0xF0
+    and a,#RSM_RAM_BANK_MASK
     or a,#0x03                  ; ROM 3, normal paging, bit 3 = 0: MMU6/7 unchanged
-    nextreg 0x8E,a
+    nextreg REG_SPECTRUM_128K_MAPPING,a
     ld a,d
-    and a,#0x7F                 ; DivMMC conmem off
-    out (0xE3),a
+    and a,#~IDC_CONMEM & 0xFF   ; DivMMC conmem off
+    out (__IO_DIVIDE_CONTROL),a
 
     ex de,hl
     ld hl,#0x3D00
@@ -37,14 +38,14 @@ __asm
 
     pop de
     ld a,d
-    out (0xE3),a
+    out (__IO_DIVIDE_CONTROL),a
     ld a,e
-    and a,#0xF7
-    nextreg 0x8E,a
+    and a,#~RSM_CHANGE_RAM_BANK & 0xFF
+    nextreg REG_SPECTRUM_128K_MAPPING,a
     ret
 
 sp_font_rom_copy_read_reg:
-    ld bc,#0x243B
+    ld bc,#__IO_NEXTREG_REG
     out (c),a
     inc b
     in a,(c)
@@ -61,13 +62,13 @@ __endasm;
 
 void sp_font_rom_copy(void *defs) __z88dk_fastcall
 {
-    uint8_t paging = ZXN_READ_REG(0x8E);
-    uint8_t divmmc = z80_inp(0xE3);
+    uint8_t paging = ZXN_READ_REG(REG_SPECTRUM_128K_MAPPING);
+    uint8_t divmmc = z80_inp(__IO_DIVIDE_CONTROL);
 
-    ZXN_WRITE_REG(0x8E, (paging & 0xF0) | 0x03);   // ROM 3, normal paging, MMU6/7 unchanged
-    z80_outp(0xE3, divmmc & 0x7F);                 // DivMMC conmem off
+    ZXN_WRITE_REG(REG_SPECTRUM_128K_MAPPING, (paging & RSM_RAM_BANK_MASK) | 0x03);   // ROM 3, normal paging, MMU6/7 unchanged
+    z80_outp(__IO_DIVIDE_CONTROL, divmmc & ~IDC_CONMEM);   // DivMMC conmem off
     memcpy((uint8_t *)defs + 32 * 8, (const void *)0x3D00, 96 * 8);
-    z80_outp(0xE3, divmmc);
-    ZXN_WRITE_REG(0x8E, paging & 0xF7);
+    z80_outp(__IO_DIVIDE_CONTROL, divmmc);
+    ZXN_WRITE_REG(REG_SPECTRUM_128K_MAPPING, paging & ~RSM_CHANGE_RAM_BANK);
 }
  */

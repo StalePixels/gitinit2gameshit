@@ -21,16 +21,16 @@ __asm
     ex de,hl                    ; hl = index
     add hl,hl                   ; hl = byte address; h = address bits 10:8
     ld a,l
-    nextreg 0x61,a
+    nextreg REG_COPPER_CONTROL_L,a
     push bc                     ; list
-    ld bc,#0x243B
-    ld a,#0x62
+    ld bc,#__IO_NEXTREG_REG
+    ld a,#REG_COPPER_CONTROL_H
     out (c),a
     inc b
     in a,(c)                    ; NextReg 0x62
     and a,#0xC0                 ; the run mode
     or a,h
-    nextreg 0x62,a
+    nextreg REG_COPPER_CONTROL_H,a
     pop hl                      ; list
     pop bc                      ; count
     ld a,b
@@ -45,10 +45,10 @@ __asm
 sp_copper_load_loop:
     ld a,(hl)
     inc hl
-    nextreg 0x63,a              ; high byte of the instruction, held
+    nextreg REG_COPPER_DATA_16,a ; high byte of the instruction, held
     ld a,(hl)
     inc hl
-    nextreg 0x63,a              ; low byte: both bytes are written
+    nextreg REG_COPPER_DATA_16,a ; low byte: both bytes are written
     djnz sp_copper_load_loop
     dec e
     jr nz,sp_copper_load_loop
@@ -64,11 +64,11 @@ void sp_copper_load(uint16_t index, const uint16_t *list, uint16_t count) __z88d
     const uint8_t *p = (const uint8_t *)list;
     uint16_t addr = index * 2;
 
-    ZXN_NEXTREGA(0x61, (uint8_t)addr);
-    ZXN_NEXTREGA(0x62, (ZXN_READ_REG(0x62) & 0xC0) | (uint8_t)(addr >> 8));
+    ZXN_NEXTREGA(REG_COPPER_CONTROL_L, (uint8_t)addr);
+    ZXN_NEXTREGA(REG_COPPER_CONTROL_H, (ZXN_READ_REG(REG_COPPER_CONTROL_H) & 0xC0) | (uint8_t)(addr >> 8));
     while (count--) {
-        ZXN_NEXTREGA(0x63, *p++);   // high byte of the instruction, held
-        ZXN_NEXTREGA(0x63, *p++);   // low byte: both bytes are written
+        ZXN_NEXTREGA(REG_COPPER_DATA_16, *p++);   // high byte of the instruction, held
+        ZXN_NEXTREGA(REG_COPPER_DATA_16, *p++);   // low byte: both bytes are written
     }
 }
  */

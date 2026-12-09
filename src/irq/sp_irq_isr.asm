@@ -4,6 +4,8 @@
 ; Kept in main memory (code_user, bss_user): an interrupt can arrive while
 ; any bank is mapped.
 
+INCLUDE "config_zxn_private.inc"
+
 SECTION code_user
 
 PUBLIC _sp_irq_isr
@@ -26,7 +28,7 @@ _sp_irq_isr:
 
    ; A read of port 0x243B returns the selected NextReg number. The
    ; interrupted code may be between selecting a register and using it.
-   ld bc,0x243B
+   ld bc,__IO_NEXTREG_REG
    in a,(c)
    push af
 
@@ -36,7 +38,7 @@ _sp_irq_isr:
    call nz,call_hl
 
    pop af
-   ld bc,0x243B
+   ld bc,__IO_NEXTREG_REG
    out (c),a
 
    pop iy
@@ -70,11 +72,11 @@ _sp_irq_spurious:
 ;
 ; void sp_irq_isr(void) __critical __interrupt(0)
 ; {
-;     uint8_t selected = z80_inp(0x243B);   // the NextReg number selected at port 0x243B
+;     uint8_t selected = z80_inp(__IO_NEXTREG_REG);   // the NextReg number selected at port 0x243B
 ;
 ;     if (sp_irq_handler)
 ;         sp_irq_handler();
-;     z80_outp(0x243B, selected);
+;     z80_outp(__IO_NEXTREG_REG, selected);
 ; }
 ;
 ; void sp_irq_spurious(void) __critical __interrupt(1)

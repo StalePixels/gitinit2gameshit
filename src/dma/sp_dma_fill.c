@@ -45,7 +45,7 @@ sp_dma_fill_ints:
     ld d,b
     ld e,c                      ; de = len
     ld hl,#sp_dma_fill_prog
-    ld bc,#0x046B               ; 4 bytes to port 0x6B
+    ld bc,#0x0400 | __IO_DMA     ; 4 bytes to port 0x6B
     otir                        ; disable, WR0, port A address
     out (c),e
     out (c),d                   ; length

@@ -31,16 +31,16 @@ __asm
     ld a,h
     or a,#0xE0
     ld h,a                      ; hl = the byte in MMU7
-    ld bc,#0x243B
+    ld bc,#__IO_NEXTREG_REG
     ld a,#0x57
     out (c),a
     inc b
     in d,(c)                    ; d = MMU7
     ld a,e
-    nextreg 0x57,a
+    nextreg __REG_MMU7,a
     ld l,(hl)
     ld a,d
-    nextreg 0x57,a
+    nextreg __REG_MMU7,a
     ret
 __endasm;
 }

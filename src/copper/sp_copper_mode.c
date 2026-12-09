@@ -6,5 +6,5 @@
  * address bits 10:8. Bits 5:3 are 0. */
 void sp_copper_mode(uint8_t mode)
 {
-    ZXN_NEXTREGA(0x62, mode & 0xC0);
+    ZXN_NEXTREGA(REG_COPPER_CONTROL_H, mode & 0xC0);
 }

@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "input/input.h"
+#include "zxn/zxn.h"
 
 /* Port 0xFADF bits 2:0 are middle, left, right, active low (0 = down).
    They are inverted so that 1 = down in held, pressed and released. */
@@ -8,10 +9,10 @@ uint8_t sp_mouse_buttons_update(sp_mouse_t *m) __naked __preserves_regs(d,e,iyl,
     (void)m;
 __asm
     add hl,#7                   ; hl = &m->held
-    ld a,#0xFA
-    in a,(#0xDF)                ; port 0xFADF: buttons, 0 = down
+    ld a,#SP_IO_MOUSE_BUTTONS >> 8
+    in a,(#SP_IO_MOUSE_BUTTONS & 0xFF) ; buttons, 0 = down
     cpl
-    and a,#0x07                 ; SP_MOUSE_RIGHT | SP_MOUSE_LEFT | SP_MOUSE_MIDDLE
+    and a,#SP_MOUSE_RIGHT | SP_MOUSE_LEFT | SP_MOUSE_MIDDLE
     ld c,(hl)                   ; c = held before
     ld (hl),a                   ; m->held
     ld b,a
@@ -37,7 +38,7 @@ __endasm;
 
 uint8_t sp_mouse_buttons_update(sp_mouse_t *m) __z88dk_fastcall
 {
-    uint8_t now = (uint8_t)~z80_inp(0xFADF) & (SP_MOUSE_RIGHT | SP_MOUSE_LEFT | SP_MOUSE_MIDDLE);
+    uint8_t now = (uint8_t)~z80_inp(SP_IO_MOUSE_BUTTONS) & (SP_MOUSE_RIGHT | SP_MOUSE_LEFT | SP_MOUSE_MIDDLE);
 
     m->pressed = now & (uint8_t)~m->held;
     m->released = m->held & (uint8_t)~now;

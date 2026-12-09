@@ -6,11 +6,7 @@
 ; Callee. Stack on entry: return address, drive (1 byte), buf (2 bytes).
 ; There is no C equivalent: z88dk has no C interface for M_P3DOS.
 
-; NextZXOS values. They are defined here: the z88dk header that also has them
-; defines every CRT constant again and stops the link.
-defc __NEXTOS_IDE_DOS_MAPPING = $00f7
-defc __ESX_RST_SYS = $08
-defc __ESX_M_P3DOS = $94
+INCLUDE "config_zxn_private.inc"
 
 SECTION code_user
 
@@ -27,7 +23,7 @@ _sp_drive_map:
 
    push ix
    push iy
-   ld iy,$5c3a                 ; ERR_NR: NextZXOS calls may use the system variables through IY
+   ld iy,__SYSVAR_ERRNR        ; ERR_NR: NextZXOS calls may use the system variables through IY
    exx                         ; B'C' = buf, H'L' = drive letter, the call's BC and HL
    ld de,__NEXTOS_IDE_DOS_MAPPING
    ld c,7                      ; RAM bank 7 paged at 0xC000 for the call

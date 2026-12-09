@@ -21,7 +21,7 @@
 uint16_t sp_dot_run(char *cmdline)
 {
     uint8_t ints = sp_irq_save();
-    uint8_t c0 = ZXN_READ_REG(0xC0);
+    uint8_t c0 = ZXN_READ_REG(REG_INTERRUPT_CONTROL);
     uint8_t mmu0 = ZXN_READ_REG(REG_MMU0);
     uint8_t mmu1 = ZXN_READ_REG(REG_MMU1);
     uint8_t mmu2 = ZXN_READ_REG(REG_MMU2);
@@ -32,7 +32,7 @@ uint16_t sp_dot_run(char *cmdline)
     ZXN_WRITE_MMU2(10);
 
     if (c0 & 1) {
-        ZXN_NEXTREGA(0xC0, c0 & 0xFE);
+        ZXN_NEXTREGA(REG_INTERRUPT_CONTROL, c0 & (uint8_t)~RIC_MODE_HW_IM2);
         intrinsic_im_1();
     }
     r = esx_m_execcmd(cmdline);
@@ -41,7 +41,7 @@ uint16_t sp_dot_run(char *cmdline)
     ZXN_WRITE_MMU1(mmu1);
     ZXN_WRITE_MMU2(mmu2);
     if (c0 & 1) {
-        ZXN_NEXTREGA(0xC0, c0);
+        ZXN_NEXTREGA(REG_INTERRUPT_CONTROL, c0);
         intrinsic_im_2();
     }
     sp_irq_restore(ints);

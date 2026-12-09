@@ -48,8 +48,8 @@ __asm
     ld e,c
     ld d,b                      ; de = max
     ld a,(_sp_nex_fd)
-    rst 8
-    defb 0x85                   ; DISK_FILEMAP
+    rst __ESX_RST_SYS
+    defb __ESX_DISK_FILEMAP
     pop bc                      ; bc = max
     pop hl                      ; hl = f
     jr c,sp_nex_filemap_done    ; carry: a = the error code

@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "input/input.h"
+#include "zxn/zxn.h"
 
 /* Port 0xFBDF X counts up moving right; port 0xFFDF Y counts up moving up.
  * Both wrap at 8 bits, so the signed 8-bit difference is the movement.
@@ -21,11 +22,11 @@ __asm
     push de                     ; width - 1
     ld iy,#0
     add iy,sp                   ; (iy+0) = width - 1, (iy+2) = height - 1
-    ld a,#0xFB
-    in a,(#0xDF)                ; port 0xFBDF: X count
+    ld a,#SP_IO_MOUSE_X >> 8
+    in a,(#SP_IO_MOUSE_X & 0xFF) ; X count
     ld e,a
-    ld a,#0xFF
-    in a,(#0xDF)                ; port 0xFFDF: Y count
+    ld a,#SP_IO_MOUSE_Y >> 8
+    in a,(#SP_IO_MOUSE_Y & 0xFF) ; Y count
     ld d,a
     push bc                     ; m
     ld h,b
@@ -163,8 +164,8 @@ __endasm;
 
 uint8_t sp_mouse_read(sp_mouse_t *m, int16_t width, int16_t height) __z88dk_callee
 {
-    uint8_t rx = z80_inp(0xFBDF);
-    uint8_t ry = z80_inp(0xFFDF);
+    uint8_t rx = z80_inp(SP_IO_MOUSE_X);
+    uint8_t ry = z80_inp(SP_IO_MOUSE_Y);
     int16_t dx;
     int16_t dy;
     int16_t x;

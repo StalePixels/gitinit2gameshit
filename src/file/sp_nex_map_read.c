@@ -38,10 +38,10 @@ __asm
     ld l,c                      ; hlde = addr, for a dot command
     ld a,(_sp_nex_map_flags)
     and a,#0x7F                 ; bit 7 clear: the call waits for the first token
-    rst 8
-    defb 0x86                   ; DISK_STRMSTART
+    rst __ESX_RST_SYS
+    defb __ESX_DISK_STRMSTART
     jp c,sp_nex_stream_done     ; a = the error code; no stream to end
-    ld c,#0xEB                  ; the data port of the SD card on the Next
+    ld c,#__IO_SPI_DATA         ; the data port of the SD card on the Next
     ld iy,#6
     add iy,sp                   ; iy+0 skip, iy+2 buf, iy+4 len
 
@@ -149,14 +149,14 @@ sp_nex_stream_token:
 
 sp_nex_stream_bad:
     ld a,(_sp_nex_map_flags)
-    rst 8
-    defb 0x87                   ; DISK_STRMEND
-    ld a,#0xF4                  ; SP_NEX_MAP_TOKEN
+    rst __ESX_RST_SYS
+    defb __ESX_DISK_STRMEND
+    ld a,#SP_NEX_MAP_TOKEN
     jr sp_nex_stream_done
 sp_nex_stream_end:
     ld a,(_sp_nex_map_flags)
-    rst 8
-    defb 0x87                   ; DISK_STRMEND
+    rst __ESX_RST_SYS
+    defb __ESX_DISK_STRMEND
     jr c,sp_nex_stream_done     ; a = the error code
     xor a,a
 sp_nex_stream_done:
@@ -192,15 +192,15 @@ static uint8_t sp_nex_stream(uint32_t addr, uint16_t skip, uint8_t *buf, uint16_
     if (!esx_disk_stream_start(&e))
         return (uint8_t)errno;
     while (skip--)
-        z80_inp(0xEB);
+        z80_inp(__IO_SPI_DATA);
     for (;;) {
         for (; left && len; --left, --len)
-            *buf++ = z80_inp(0xEB);
+            *buf++ = z80_inp(__IO_SPI_DATA);
         if (!len)
             break;
-        z80_inp(0xEB);              // the CRC
-        z80_inp(0xEB);
-        while ((t = z80_inp(0xEB)) == 0xFF)
+        z80_inp(__IO_SPI_DATA);              // the CRC
+        z80_inp(__IO_SPI_DATA);
+        while ((t = z80_inp(__IO_SPI_DATA)) == 0xFF)
             ;
         if (t != 0xFE) {
             esx_disk_stream_end();

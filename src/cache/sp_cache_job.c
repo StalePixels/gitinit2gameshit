@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <arch/zxn.h>
 #include "cache/cache.h"
 
 /* The settings that stay from one transfer to the next go first: the mode
@@ -22,7 +23,7 @@ __asm
     push hl
     pop ix                      ; ix = job
 
-    ld c,#0x6B
+    ld c,#__IO_DMA
     ld a,#0xC3                  ; reset
     out (c),a
     ld a,#0xDF                  ; mode flags:
@@ -138,15 +139,15 @@ sp_cache_job_end:
 sp_cache_job_go:
     exx
     ld a,#0xD7                  ; port A address bits 23:16
-    out (#0x6B),a
+    out (#__IO_DMA),a
     ld a,b
-    out (#0x6B),a
+    out (#__IO_DMA),a
     ld a,#0x1D                  ; WR0: A to B, port A address
-    out (#0x6B),a
+    out (#__IO_DMA),a
     ld a,l
-    out (#0x6B),a
+    out (#__IO_DMA),a
     ld a,h
-    out (#0x6B),a
+    out (#__IO_DMA),a
     exx
     ld a,#0xDB                  ; port B address bits 23:16
     out (c),a
@@ -175,13 +176,13 @@ __endasm;
 
 static void sp_cache_job_go(uint32_t src, uint32_t dst)
 {
-    z80_outp(0x6B, 0xD7); z80_outp(0x6B, src >> 16);
-    z80_outp(0x6B, 0x1D); z80_outp(0x6B, src); z80_outp(0x6B, src >> 8);
-    z80_outp(0x6B, 0xDB); z80_outp(0x6B, dst >> 16);
-    z80_outp(0x6B, 0xAD); z80_outp(0x6B, dst); z80_outp(0x6B, dst >> 8);
-    z80_outp(0x6B, 0xCF);
-    z80_outp(0x6B, 0x87);
-    do z80_outp(0x6B, 0xBF); while (z80_inp(0x6B) & 0x20);
+    z80_outp(__IO_DMA, 0xD7); z80_outp(__IO_DMA, src >> 16);
+    z80_outp(__IO_DMA, 0x1D); z80_outp(__IO_DMA, src); z80_outp(__IO_DMA, src >> 8);
+    z80_outp(__IO_DMA, 0xDB); z80_outp(__IO_DMA, dst >> 16);
+    z80_outp(__IO_DMA, 0xAD); z80_outp(__IO_DMA, dst); z80_outp(__IO_DMA, dst >> 8);
+    z80_outp(__IO_DMA, 0xCF);
+    z80_outp(__IO_DMA, 0x87);
+    do z80_outp(__IO_DMA, 0xBF); while (z80_inp(__IO_DMA) & 0x20);
 }
 
 void sp_cache_job(const sp_cache_job_t *job)
@@ -189,26 +190,26 @@ void sp_cache_job(const sp_cache_job_t *job)
     uint32_t src = job->src, dst = job->dst;
     uint16_t n;
 
-    z80_outp(0x6B, 0xC3);
-    z80_outp(0x6B, 0xDF); z80_outp(0x6B, job->flags | 0x03);
-    z80_outp(0x6B, 0xE3); z80_outp(0x6B, job->len); z80_outp(0x6B, job->len >> 8);
-    z80_outp(0x6B, 0xEB); z80_outp(0x6B, job->src_stride); z80_outp(0x6B, job->src_stride >> 8);
-    z80_outp(0x6B, 0xEF); z80_outp(0x6B, job->dst_stride); z80_outp(0x6B, job->dst_stride >> 8);
-    z80_outp(0x6B, 0xF3); z80_outp(0x6B, job->colour);
-    z80_outp(0x6B, 0xF7); z80_outp(0x6B, job->colour);
-    z80_outp(0x6B, 0x54); z80_outp(0x6B, 0x02);
-    z80_outp(0x6B, 0x50); z80_outp(0x6B, 0x02);
-    z80_outp(0x6B, 0x82);
-    z80_outp(0x6B, 0xE7); z80_outp(0x6B, job->rows); z80_outp(0x6B, job->rows >> 8);
+    z80_outp(__IO_DMA, 0xC3);
+    z80_outp(__IO_DMA, 0xDF); z80_outp(__IO_DMA, job->flags | 0x03);
+    z80_outp(__IO_DMA, 0xE3); z80_outp(__IO_DMA, job->len); z80_outp(__IO_DMA, job->len >> 8);
+    z80_outp(__IO_DMA, 0xEB); z80_outp(__IO_DMA, job->src_stride); z80_outp(__IO_DMA, job->src_stride >> 8);
+    z80_outp(__IO_DMA, 0xEF); z80_outp(__IO_DMA, job->dst_stride); z80_outp(__IO_DMA, job->dst_stride >> 8);
+    z80_outp(__IO_DMA, 0xF3); z80_outp(__IO_DMA, job->colour);
+    z80_outp(__IO_DMA, 0xF7); z80_outp(__IO_DMA, job->colour);
+    z80_outp(__IO_DMA, 0x54); z80_outp(__IO_DMA, 0x02);
+    z80_outp(__IO_DMA, 0x50); z80_outp(__IO_DMA, 0x02);
+    z80_outp(__IO_DMA, 0x82);
+    z80_outp(__IO_DMA, 0xE7); z80_outp(__IO_DMA, job->rows); z80_outp(__IO_DMA, job->rows >> 8);
     for (n = job->count; n; --n) {
         sp_cache_job_go(src, dst);
         src += job->src_step;
         dst += job->dst_step;
     }
     if (job->last) {
-        z80_outp(0x6B, 0xE7); z80_outp(0x6B, job->last); z80_outp(0x6B, job->last >> 8);
+        z80_outp(__IO_DMA, 0xE7); z80_outp(__IO_DMA, job->last); z80_outp(__IO_DMA, job->last >> 8);
         sp_cache_job_go(src, dst);
     }
-    z80_outp(0x6B, 0xC3);
+    z80_outp(__IO_DMA, 0xC3);
 }
 */
