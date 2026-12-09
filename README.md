@@ -77,3 +77,7 @@ The version is in `VERSION` and follows `MAJOR.MINOR.PATCH`:
 - New functions in an existing folder increase PATCH.
 
 Each function's doc gives the version that added it (`Since`). `CHANGELOG.md` lists the changes in each version.
+
+## Licence
+
+MIT: see `LICENSE`. A program built with the framework contains framework code, so it carries the MIT notice, for example in its README or credits. `src/vidplayer` is aralbrec's PLAYVID, MIT through the Next License; `src/vidplayer/CREDITS.md` gives its terms.
