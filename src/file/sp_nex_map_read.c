@@ -131,11 +131,12 @@ sp_nex_stream_more:
     ld a,(iy+4)
     or a,(iy+5)
     jr z,sp_nex_stream_end      ; len is 0: the read is complete
-    ; the block is complete, and its CRC follows
-    nop
+    ; the block is complete, and its CRC follows. The port takes 16 T-states
+    ; a byte: a read sooner after the one before gives that byte again.
     in a,(c)
     nop
     in a,(c)
+    nop
 sp_nex_stream_token:
     in a,(c)
     cp a,#0xFF
