@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- `sp_nex_map_read`: the `nop` that came before the first CRC read now comes after the second, so the token read gets its own byte from the port, which takes 16 T-states a byte ([docs/file.md](docs/file.md)).
+
 ## 0.1.1
 
 - `sp.py new` adds the framework submodule from `https://github.com/StalePixels/gitinit2gameshit.git`, so it needs no SSH access to GitHub ([docs/tools.md](docs/tools.md#sppy-new)).
