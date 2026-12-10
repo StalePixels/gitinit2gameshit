@@ -134,6 +134,7 @@ class Framework:
                 if stem.startswith("sp_") and ext in (".c", ".asm"):
                     self.files[stem] = os.path.join(d, name)
         self.calls = {}      # function name -> list of library functions it calls
+        self.calls_dotn = {} # function name -> what it calls in a dot command, when that differs
         self.main_only = set()  # functions whose doc section says "**Links in** main memory"
         self.doc_of = {}     # function name -> doc file name
         self.doc_lines = {}  # doc file name -> lines
@@ -157,6 +158,8 @@ class Framework:
                 continue
             if current and line.startswith("**Calls**"):
                 self.calls[current] = parse_calls(line[len("**Calls**"):])
+            if current and line.startswith(CALLS_DOTN):
+                self.calls_dotn[current] = parse_calls(line[len(CALLS_DOTN):])
             if current and line.startswith("**Links in**") \
                     and line[len("**Links in**"):].strip().lower().startswith("main memory"):
                 self.main_only.add(current)
@@ -167,7 +170,15 @@ class Framework:
             hint = (" Did you mean %s?" % ", ".join(close)) if close else ""
             raise SpError("the framework has no function %s.%s" % (name, hint))
 
-    def closure(self, name):
+    def calls_of(self, name, build_type=None):
+        """The library functions that name calls in a build of build_type: its
+        "**Calls in a dot command**" line in a dot command, when it has one, and
+        its "**Calls**" line otherwise."""
+        if build_type == "dotn" and name in self.calls_dotn:
+            return self.calls_dotn[name]
+        return self.calls.get(name, [])
+
+    def closure(self, name, build_type=None):
         """name, then every library function it calls, directly or not, once each."""
         order, todo = [], [name]
         while todo:
@@ -175,7 +186,7 @@ class Framework:
             if n in order:
                 continue
             order.append(n)
-            for c in self.calls.get(n, []):
+            for c in self.calls_of(n, build_type):
                 if c not in self.files:
                     raise SpError("docs/%s says %s calls %s, but the framework has no file for %s"
                                   % (self.doc_of.get(n, "?"), n, c, c))
@@ -244,6 +255,8 @@ class Framework:
                         notes.append(sentence)
         return ["docs/%s: %s" % (docname, n) for n in notes]
 
+
+CALLS_DOTN = "**Calls in a dot command**"
 
 MAIN_SECTION = re.compile(r"^\s*SECTION\s+((?:code|data|bss|rodata)_user)\b", re.M)
 
@@ -1023,7 +1036,7 @@ def resolve_list(project, bank):
 def add_library(project, fw, function, bank, out, quiet_warnings=False):
     fw.require(function)
     target, lst = resolve_list(project, bank)
-    needed = fw.closure(function)
+    needed = fw.closure(function, project.type)
     placed = project.placed(fw)
 
     # A function that links in main memory takes every function it calls there
@@ -1033,7 +1046,7 @@ def add_library(project, fw, function, bank, out, quiet_warnings=False):
         reason = fw.main_reason(g)
         if reason:
             main_why.setdefault(g, "%s %s" % (g, reason))
-            for c in fw.closure(g)[1:]:
+            for c in fw.closure(g, project.type)[1:]:
                 main_why.setdefault(c, "%s is called by %s, which links in main memory" % (c, g))
 
     # Check everything first, so an error changes nothing.
@@ -1107,12 +1120,12 @@ def cmd_lib_remove(args, out):
     placed = project.placed(fw)
     needed_by = {}
     for f in placed:
-        for c in fw.closure(f)[1:]:
+        for c in fw.closure(f, project.type)[1:]:
             needed_by.setdefault(c, []).append(f)
     if args.function in needed_by:
         out.append("warning: %s is still called by %s. Add it back, to main or to their list, or the link fails."
                    % (args.function, ", ".join(sorted(needed_by[args.function]))))
-    unused = [c for c in fw.closure(args.function)[1:] if c in placed and c not in needed_by]
+    unused = [c for c in fw.closure(args.function, project.type)[1:] if c in placed and c not in needed_by]
     for c in unused:
         out.append("now unused by the library: %s (in %s). Your own code may still call it; "
                    "if not, remove it with: sp.py lib remove %s %s" % (c, placed[c], c, placed[c]))
@@ -1754,6 +1767,38 @@ def cmd_nex_append(args, out):
         f.write(len(nex).to_bytes(4, "little") + NEX_TRAILER_MAGIC)
     os.replace(tmp, args.output)
     out.append("wrote %s: NEX %d bytes, data at offset %d, %d bytes" % (args.output, len(nex), len(nex), len(data)))
+
+
+# ---------------------------------------------------------------------------
+# dotn append
+# ---------------------------------------------------------------------------
+
+@command("dotn", "append",
+         help="append a data file to a dot command, so the program can read it from its own open file (docs/file.md)",
+         args=[(("dot",), {"metavar": "DOT", "help": "the dot command that the linker wrote"}),
+               (("data",), {"metavar": "DATA", "help": "the file to append"}),
+               (("output",), {"metavar": "OUTPUT", "help": "the dot command to write; it can be neither of the other two files"})])
+def cmd_dotn_append(args, out):
+    with open(args.dot, "rb") as f:
+        dot = f.read()
+    with open(args.data, "rb") as f:
+        data = f.read()
+    if not dot:
+        raise SpError("%s is empty" % args.dot)
+    if dot[:4] == b"Next":
+        raise SpError("%s is a NEX file. Use sp.py nex append for a NEX" % args.dot)
+    if dot[-4:] == NEX_TRAILER_MAGIC:
+        raise SpError("%s already has appended data" % args.dot)
+    for other in (args.dot, args.data):
+        if os.path.abspath(args.output) == os.path.abspath(other):
+            raise SpError("the output must be a different file from %s" % other)
+    tmp = args.output + ".sp-tmp"
+    with open(tmp, "wb") as f:
+        f.write(dot)
+        f.write(data)
+        f.write(len(dot).to_bytes(4, "little") + NEX_TRAILER_MAGIC)
+    os.replace(tmp, args.output)
+    out.append("wrote %s: dot command %d bytes, data at offset %d, %d bytes" % (args.output, len(dot), len(dot), len(data)))
 
 
 @command("audit", help="report code in one bank that uses a function or data linked in another bank (run make first)",

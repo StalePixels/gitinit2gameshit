@@ -1,6 +1,6 @@
 # file
 
-Files, directories, the dot command's own file, running a dot command from a NEX, data appended to a NEX (with a fast reader that streams it from the SD card), and drive mappings.
+Files, directories, the dot command's own file, running a dot command from a NEX, data appended to a NEX or to a dot command (with a fast reader that streams it from the SD card), and drive mappings.
 
 ```c
 #include "file/file.h"
@@ -10,7 +10,7 @@ Compile with `-I` set to this repo's `src/` folder.
 
 File and directory calls go through z88dk's `esx_f_*` functions. On an error those set `errno` to the esxDOS error code (`ESX_E*` in `arch/zxn/esxdos.h`). z88dk links its library in main memory unless the program moves it.
 
-`sp_drive_map` is assembler in `SECTION code_user` and must be linked below 0xC000 (see its section). `sp_nex_map_load` maps MMU6, and `sp_nex_map_read` and `sp_nex_map_read_page` map MMU7; each puts the slot back ([Fast reads of the appended data](#fast-reads-of-the-appended-data)). A dot command that `sp_dot_run` starts can map any slot while it runs; NextZXOS puts them back. The other functions change no MMU slot.
+`sp_drive_map` is assembler in `SECTION code_user` and must be linked below 0xC000 (see its section). `sp_nex_map_load` and `sp_dot_map_load` map MMU6, and `sp_nex_map_read`, `sp_nex_map_read_page`, `sp_dot_map_read` and `sp_dot_map_read_page` map MMU7; each puts the slot back ([Fast reads of the appended data](#fast-reads-of-the-appended-data)). A dot command that `sp_dot_run` starts can map any slot while it runs; NextZXOS puts them back. The other functions change no MMU slot.
 
 Results:
 
@@ -23,6 +23,11 @@ Results:
 | `SP_NEX_MAP_FULL` | 0xF2 | `sp_nex_map_load`: the file map does not fit in the pages given; run `.DEFRAG` on the NEX |
 | `SP_NEX_MAP_END` | 0xF3 | `sp_nex_map_load`: the file map is shorter than the file. `sp_nex_map_read`, `sp_nex_map_read_page`: the bytes go past the end of the file, or no map is loaded |
 | `SP_NEX_MAP_TOKEN` | 0xF4 | `sp_nex_map_read`, `sp_nex_map_read_page`: the card sent a data token other than 0xFE |
+| `SP_DOT_NO_HANDLE` | 0xF0 | `sp_dot_data_open`, `sp_dot_map_load`: NextZXOS gave no handle for the dot command's file |
+| `SP_DOT_NO_DATA` | 0xF1 | `sp_dot_data_open`: the dot command has no appended data |
+| `SP_DOT_MAP_FULL` | 0xF2 | `sp_dot_map_load`: the file map does not fit in the pages given; run `.DEFRAG` on the dot command |
+| `SP_DOT_MAP_END` | 0xF3 | `sp_dot_map_load`: the file map is shorter than the file. `sp_dot_map_read`, `sp_dot_map_read_page`: the bytes go past the end of the file, or no map is loaded |
+| `SP_DOT_MAP_TOKEN` | 0xF4 | `sp_dot_map_read`, `sp_dot_map_read_page`: the card sent a data token other than 0xFE |
 | `SP_DRIVE_NOT_MAPPED` | 0x0100 | `sp_drive_map`: no unit is mapped to the drive |
 | `SP_DRIVE_ERROR` | 0xFF00 | `sp_drive_map`: high byte of an error result; the low byte is the error code |
 
@@ -148,7 +153,7 @@ How it works:
 - `sp_nex_data_open` finds the trailer, and `sp_nex_data_seek` and `sp_nex_data_read` then work on offsets inside the appended data.
 - `sp_nex_map_load`, `sp_nex_map_read` and `sp_nex_map_read_page` read the same offsets faster, straight from the SD card ([Fast reads of the appended data](#fast-reads-of-the-appended-data)).
 
-Only for a NEX. A NEX that another loader starts (without storing a handle) has `sp_nex_fd` equal to 0, and `sp_nex_data_open` returns `SP_NEX_NO_HANDLE`.
+Only for a NEX. A NEX that another loader starts (without storing a handle) has `sp_nex_fd` equal to 0, and `sp_nex_data_open` returns `SP_NEX_NO_HANDLE`. A dot command carries data in the same way with the `sp_dot_` functions ([Data appended to a dot command](#data-appended-to-a-dot-command)).
 
 The build step, in a project Makefile (the linker writes `$(TMP_DIR)/$(NAME).nex`, for example `build/debug/tmp/NAME.nex`; `data.bin` is the data file):
 
@@ -315,7 +320,7 @@ Rules for the caller:
 - The `pages` array given to `sp_nex_map_load` must stay in place and unchanged, in main memory, while the reads are used.
 - The stack must be below 0xE000. For `sp_nex_map_load` it must also be at 0x4000 or above, because the file map read writes a 6-byte buffer on it. A NEX has its stack in main memory, which meets both.
 - `sp_nex_map_load` moves the NEX file's position. Call `sp_nex_data_seek` before a later `sp_nex_data_read`. The reads do not move it.
-- Only for a NEX. In a dot command, `sp_nex_fd` is 0, so `sp_nex_map_load` returns `SP_NEX_NO_HANDLE` and the reads return `SP_NEX_MAP_END`.
+- These functions are for a NEX. In a dot command, `sp_nex_fd` is 0, so `sp_nex_map_load` returns `SP_NEX_NO_HANDLE` and the reads return `SP_NEX_MAP_END`. A dot command uses the `sp_dot_map` functions ([Data appended to a dot command](#data-appended-to-a-dot-command)).
 
 ## sp_nex_map_state
 
@@ -403,6 +408,224 @@ Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos`
 **Calls** `sp_nex_map_read`.
 
 **Since** `0.1.0`
+
+## Data appended to a dot command
+
+A dot command can carry a data file in its own file and read it at run time, as a NEX does ([Data appended to a NEX](#data-appended-to-a-nex)). The `sp_dot_` functions do it. Each one works as the `sp_nex_` function with the same ending and shares its code; the differences are below. They are for dot commands only: in a NEX build each file stops the build with `#error`.
+
+How it works:
+
+- NextZXOS leaves a dot command's own file open while it runs. Each `sp_dot_` function that reads the file gets its handle with z88dk's `esx_m_gethandle` when it is called. There is no handle variable to set.
+- `sp.py dotn append` ([tools.md](tools.md#sppy-dotn-append)) writes the data after the dot command, then the same 8-byte trailer as `sp.py nex append`. The offset is the size of the dot command that the linker wrote. The dot command still starts and loads its banks with the data appended.
+- After `sp_dot_own_file_close`, the file is closed and the appended data cannot be read.
+- The `df` reader reads its data file through the `sp_dot_` functions in a dot command build ([df.md](df.md)).
+
+The build step, in a dot command project's Makefile (the linker writes `$(TMP_DIR)/$(NAME)`; `data.bin` is the data file):
+
+```make
+$(OUT_DIR)/$(NAME): $(TMP_DIR)/$(NAME) data.bin
+	python3 $(SP_LIB)/tools/sp.py dotn append $(TMP_DIR)/$(NAME) data.bin $@
+```
+
+The fast reads ([Fast reads of the appended data](#fast-reads-of-the-appended-data)) work the same in a dot command, with the same rules for the caller under the `sp_dot_` names. The `pages` for `sp_dot_map_load` come from `sp_page_alloc` ([mem.md](mem.md#sp_page_alloc)): they are physical pages, as the function needs.
+
+## sp_dot_data_state
+
+```c
+extern uint32_t sp_dot_base;
+extern uint32_t sp_dot_pos;
+```
+
+The state of the `sp_dot_data` functions and `sp_dot_map_read`, in `sp_dot_data_state.c`. `sp_dot_base` is the file offset of the first byte of the appended data, set by `sp_dot_data_open`. `sp_dot_pos` is the file position as `sp_dot_data_seek` and `sp_dot_data_read` leave it, or `SP_DOT_POS_UNKNOWN` (0xFFFFFFFF) when it is not known: at the start, after `sp_dot_data_open`, and after a failed call. A program that moves the position of its own file with its own esxDOS calls sets `sp_dot_pos` to `SP_DOT_POS_UNKNOWN` after them.
+
+Link it in main memory. It holds no code. The functions that use it can be in a bank.
+
+**Links in** main memory.
+
+**Changes** nothing.
+
+**Calls** none.
+
+**Since** `0.1.2`
+
+## sp_dot_data_open
+
+```c
+uint8_t sp_dot_data_open(void);
+```
+
+Reads the trailer of the dot command's own file and sets `sp_dot_base`. See `sp_nex_data_open`.
+
+**Returns** 0 on success; `SP_DOT_NO_HANDLE` when `esx_m_gethandle` returns 0; `SP_DOT_NO_DATA` when the file is shorter than 8 bytes, has no `NXAD` trailer, or the trailer gives an offset past its own start; or the esxDOS error code of a call that failed.
+
+**Changes** The file position and `sp_dot_pos`. No MMU slot.
+
+**Calls** `sp_dot_data_state`.
+
+**Since** `0.1.2`
+
+## sp_dot_data_seek
+
+```c
+uint8_t sp_dot_data_seek(uint32_t pos);
+```
+
+Sets the file position of the dot command's own file to `sp_dot_base + pos`, with no call when `sp_dot_pos` is there already. Call `sp_dot_data_open` first. See `sp_nex_data_seek`.
+
+**Arguments**
+- `pos`: bytes after the start of the appended data. Not checked against the data size.
+
+**Returns** 0, or the esxDOS error code.
+
+**Changes** The file position and `sp_dot_pos`. No MMU slot.
+
+**Calls** `sp_dot_data_state`.
+
+**Since** `0.1.2`
+
+## sp_dot_data_seek_fwd
+
+```c
+uint8_t sp_dot_data_seek_fwd(uint32_t n);
+```
+
+Moves the file position of the dot command's own file `n` bytes forward from where it is. Call `sp_dot_data_open` first.
+
+**Arguments**
+- `n`: bytes to move. Not checked against the data size.
+
+**Returns** 0, or the esxDOS error code.
+
+**Changes** The file position. No MMU slot.
+
+**Calls** none.
+
+**Since** `0.1.2`
+
+## sp_dot_data_seek_bwd
+
+```c
+uint8_t sp_dot_data_seek_bwd(uint32_t n);
+```
+
+Moves the file position of the dot command's own file `n` bytes back from where it is. Call `sp_dot_data_open` first.
+
+**Arguments**
+- `n`: bytes to move. Not checked against the start of the appended data: a move to before `sp_dot_base` reaches the dot command itself.
+
+**Returns** 0, or the esxDOS error code.
+
+**Changes** The file position. No MMU slot.
+
+**Calls** none.
+
+**Since** `0.1.2`
+
+## sp_dot_data_read
+
+```c
+uint16_t sp_dot_data_read(void *buf, uint16_t size);
+```
+
+Reads up to `size` bytes from the position of the dot command's own file into `buf`, and moves the position on. See `sp_nex_data_read`.
+
+**Arguments**
+- `buf`: room for `size` bytes. Keep it below 0xC000 where you can (see [Buffers at 0xC000-0xFFFF](#buffers-at-0xc000-0xffff)).
+- `size`: bytes to read.
+
+**Returns** the number of bytes read. It is less than `size` at the end of the file, and on an error (`errno` has the esxDOS code; 0 at the end of the file).
+
+**Changes** The file position and `sp_dot_pos`. No MMU slot.
+
+**Calls** `sp_dot_data_state`.
+
+**Since** `0.1.2`
+
+## sp_dot_map_state
+
+```c
+extern const uint8_t *sp_dot_map_pages;
+extern uint16_t sp_dot_map_n;
+extern uint8_t sp_dot_map_flags;
+extern uint32_t sp_dot_map_size;
+extern void (*sp_dot_map_progress)(uint32_t done, uint32_t total);
+```
+
+The state of the `sp_dot_map` functions, in `sp_dot_map_state.c`, set by `sp_dot_map_load`, as `sp_nex_map_state` is for the `sp_nex_map` functions. `sp_dot_map_size` is the size of the dot command's file in bytes. `sp_dot_map_progress` is 0 until the program sets it.
+
+Link it in main memory. It holds no code.
+
+**Links in** main memory.
+
+**Changes** nothing.
+
+**Calls** none.
+
+**Since** `0.1.2`
+
+## sp_dot_map_load
+
+```c
+uint8_t sp_dot_map_load(const uint8_t *pages, uint8_t n);
+```
+
+Reads the map of card addresses of the dot command's own file into the physical 8K pages `pages`, for `sp_dot_map_read` and `sp_dot_map_read_page`. Call `sp_dot_data_open` first. Link in main memory. See `sp_nex_map_load`; progress works the same, through `sp_dot_map_progress` and `SP_DOT_MAP_STEP`.
+
+**Arguments**
+- `pages`: `n` physical 8K pages, for example from `sp_page_alloc`. Each holds `SP_DOT_MAP_PER_PAGE` (1024) entries. The array must stay in place and unchanged, in main memory, while the reads are used.
+- `n`: 1 to 63. Not checked.
+
+**Returns** 0 on success; `SP_DOT_NO_HANDLE` when `esx_m_gethandle` returns 0; `SP_DOT_MAP_FULL` when the file map has more entries than the pages hold; `SP_DOT_MAP_END` when the file map is shorter than the file; or the esxDOS error code of a call that failed. After an error no map is loaded, and the reads return `SP_DOT_MAP_END`.
+
+**Links in** main memory.
+
+**Changes** The file position, and the pages. MMU6 during the call, put back; the caller's MMU6 while `sp_dot_map_progress` runs.
+
+**Calls** `sp_dot_map_state`, and `sp_dot_map_progress` when it is set.
+
+**Since** `0.1.2`
+
+## sp_dot_map_read
+
+```c
+uint8_t sp_dot_map_read(uint32_t pos, void *buf, uint16_t size);
+```
+
+Reads `size` bytes from `pos` bytes after the start of the appended data into `buf`, streamed from the SD card. Call `sp_dot_map_load` first. Link below 0xE000, in main memory or in a CODE page. See `sp_nex_map_read`.
+
+**Arguments**
+- `pos`: bytes after the start of the appended data. A `pos` with `sp_dot_base + pos` a multiple of 512 is the fastest.
+- `buf`: room for `size` bytes, at any mapped address.
+- `size`: bytes to read. With 0, nothing is read.
+
+**Returns** 0 on success; `SP_DOT_MAP_END` when the bytes go past the end of the file or no map is loaded, and then nothing is read; `SP_DOT_MAP_TOKEN` when the card sent a data token other than 0xFE; or the esxDOS error code of a stream start or end that failed. After `SP_DOT_MAP_TOKEN` or an esxDOS error, `buf` holds some of the bytes.
+
+**Changes** `buf`. MMU7 during the call, put back. Not the file position.
+
+**Calls** `sp_dot_data_state`, `sp_dot_map_state`.
+
+**Since** `0.1.2`
+
+## sp_dot_map_read_page
+
+```c
+uint8_t sp_dot_map_read_page(uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
+```
+
+Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos` into it at offset `off` with `sp_dot_map_read`, and puts the old MMU7 back. Link below 0xE000, in main memory or in a CODE page.
+
+**Arguments**
+- `pos`: as for `sp_dot_map_read`.
+- `page`: a physical 8K page, for example from `sp_page_alloc`. Not translated through `_z_page_table`.
+- `off`, `size`: `off` + `size` must be 8192 or less. Not checked.
+
+**Returns** what `sp_dot_map_read` returns.
+
+**Changes** The page. MMU7 during the call, put back. Not the file position.
+
+**Calls** `sp_dot_map_read`.
+
+**Since** `0.1.2`
 
 ## sp_drive_map
 

@@ -63,6 +63,22 @@
 #define CACHE_SLOTS 8
 #define CACHE_LAND (STAGE + STAGE_SIZE - CACHE_BLOCK)
 
+/* The program's file and its appended data: the sp_nex_ functions and
+ * state in a NEX, the sp_dot_ ones in a dot command. */
+#ifdef dotn
+#define DATA_OPEN        sp_dot_data_open
+#define DATA_SEEK        sp_dot_data_seek
+#define DATA_READ        sp_dot_data_read
+#define DATA_POS         sp_dot_pos
+#define DATA_POS_UNKNOWN SP_DOT_POS_UNKNOWN
+#else
+#define DATA_OPEN        sp_nex_data_open
+#define DATA_SEEK        sp_nex_data_seek
+#define DATA_READ        sp_nex_data_read
+#define DATA_POS         sp_nex_pos
+#define DATA_POS_UNKNOWN SP_NEX_POS_UNKNOWN
+#endif
+
 static uint16_t entries;
 
 /* The entry that entry_get read last. */
@@ -103,9 +119,9 @@ static uint8_t cache_get(uint16_t blk)
     }
     s = old;
     k_blk[s] = NO_ID;
-    if (sp_nex_data_seek((uint32_t)blk << 10))
+    if (DATA_SEEK((uint32_t)blk << 10))
         return CACHE_SLOTS;
-    n = sp_nex_data_read(CACHE_LAND, CACHE_BLOCK);
+    n = DATA_READ(CACHE_LAND, CACHE_BLOCK);
     if (errno)
         return CACHE_SLOTS;
     ZXN_WRITE_MMU7(sp_df_req.cfg.cache_page);
@@ -126,9 +142,9 @@ static uint8_t seek_read(uint32_t pos, void *buf, uint16_t n)
 
     pos += e_off;
     if (!sp_df_req.cfg.cache_page || n > CACHE_BLOCK) {
-        if (sp_nex_data_seek(pos))
+        if (DATA_SEEK(pos))
             return 1;
-        return sp_nex_data_read(buf, n) != n;
+        return DATA_READ(buf, n) != n;
     }
     while (n) {
         s = cache_get((uint16_t)(pos >> 10));
@@ -166,8 +182,8 @@ static uint8_t entry_get(uint16_t id)
     return 1;
 }
 
-/* find: 1 to find the data with sp_nex_data_open, 0 when sp_df_open_at has
- * set sp_nex_base already. */
+/* find: 1 to find the data with DATA_OPEN, 0 when sp_df_open_at has set
+ * the base already. */
 static uint8_t open_all(uint8_t find)
 {
     uint8_t err;
@@ -184,13 +200,15 @@ static uint8_t open_all(uint8_t find)
     for (k = 0; k < CACHE_SLOTS; ++k)
         k_blk[k] = NO_ID;
     if (find) {
-        err = sp_nex_data_open();
+        err = DATA_OPEN();
         if (err)
             return err;
     } else {
+#ifndef dotn
         if (!sp_nex_fd)
             return SP_NEX_NO_HANDLE;
-        sp_nex_pos = SP_NEX_POS_UNKNOWN;
+#endif
+        DATA_POS = DATA_POS_UNKNOWN;
     }
     errno = 0;
     e_off = 0;
@@ -453,13 +471,13 @@ static uint16_t load_far(void)
         ZXN_WRITE_MMU1(0xFF);
         return 0;
     }
-    if (sp_nex_data_seek(e_off))
+    if (DATA_SEEK(e_off))
         return 1;
     for (done = 0; done < size; done += n) {
         n = size - done;
         if (n > STAGE_SIZE)
             n = STAGE_SIZE;
-        if (sp_nex_data_read(STAGE, n) != n)
+        if (DATA_READ(STAGE, n) != n)
             return 1;
         ZXN_WRITE_MMU0(sp_df_req.page);
         ZXN_WRITE_MMU1(sp_df_req.page + 1);

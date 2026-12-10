@@ -2,6 +2,9 @@
 
 ## 0.2.0 - WIP
 
+- `sp.py dotn append`: appends a data file to a dot command, with the same trailer as `sp.py nex append` ([docs/tools.md](docs/tools.md#sppy-dotn-append)).
+- `sp_dot_data_open`, `sp_dot_data_seek`, `sp_dot_data_seek_fwd`, `sp_dot_data_seek_bwd`, `sp_dot_data_read`, `sp_dot_map_load`, `sp_dot_map_read` and `sp_dot_map_read_page`: read data appended to a dot command's own file. They share their code with the `sp_nex_` functions. In a dot command build the `df` reader reads its data file with them ([docs/file.md](docs/file.md#data-appended-to-a-dot-command)).
+- `sp.py lib add` takes a function's `**Calls in a dot command**` line in a dot command project ([docs/tools.md](docs/tools.md#sppy-lib-add)).
 - `sp_nex_map_read`: the `nop` that came before the first CRC read now comes after the second, so the token read gets its own byte from the port, which takes 16 T-states a byte ([docs/file.md](docs/file.md)).
 - New folder `zxn`: `zxn/zxn.h`, the Next names that z88dk does not give. It has ports (`SP_IO_KEMPSTON_1`, `SP_IO_MOUSE_X` and others), a 16-bit `SP_SYSVAR_FRAMES`, print control codes for `printf` (`SP_PRINT_INK`, `SP_PRINT_AT` and others), the two blend layer orders of NextReg 0x15, and sprite X helpers. It includes z88dk's `<arch/zxn.h>` and `<arch/zxn/sysvar.h>` ([docs/zxn.md](docs/zxn.md)).
 - The library and the examples name the ports, NextRegs, esxDOS calls and system variables they use, and the register bits that z88dk has names for, with z88dk's names or `zxn.h`'s in place of the numbers. Assembly files get z88dk's names from `config_zxn_private.inc`. The built code is the same.

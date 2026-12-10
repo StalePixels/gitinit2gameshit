@@ -28,6 +28,7 @@ A program built as a dot command (`-subtype=dotn`) must also pass `-Ddotn` to zc
 - The Layer 2 functions map Layer 2 pages into the MMU slot `SP_L2_MMU_SLOT` (default 2), because DivMMC overrides the Layer 2 port mapping while a dot command runs. This is slower than the NEX method.
 - A function that cannot work in a dot command stops the build with `#error`, or compiles and returns an error at run time. Its folder doc says which.
 - `sp_dot_run` runs a dot command from a NEX. NextZXOS does not let a dot command run another one, so in a dot command build it stops the build with `#error` ([docs/file.md](docs/file.md#sp_dot_run)).
+- The `sp_dot_data` and `sp_dot_map` functions read data appended to the dot command's own file. In a NEX build they stop the build with `#error`; a NEX uses the `sp_nex_data` and `sp_nex_map` functions ([docs/file.md](docs/file.md#data-appended-to-a-dot-command)).
 - `sp_page_alloc`, `sp_page_free` and `sp_page_run_reserve` get RAM pages from NextZXOS, and work only in a dot command. A NEX owns all the RAM and plans its own pages, so in a NEX build these functions stop the build with `#error` ([docs/mem.md](docs/mem.md#ram-in-a-nex)).
 
 [docs/mem.md](docs/mem.md) and [docs/layer2.md](docs/layer2.md) give the details.

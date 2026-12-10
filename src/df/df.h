@@ -1,11 +1,15 @@
 /*
- * df: a data file appended to the program's NEX, read at run time. NEX only.
+ * df: a data file appended to the program's NEX or dot command, read at
+ * run time.
  *
  * tools/sp_df.py builds the data file and its C header from a data folder;
- * sp.py nex append puts it on the end of the NEX. The data file is a
- * container of numbered entries: text tables, read one record at a time;
- * blobs, read whole; and record tables of fixed-size records, read one
- * record at a time or whole. docs/df.md has the file format.
+ * sp.py nex append puts it on the end of a NEX, and sp.py dotn append on
+ * the end of a dot command. The data file is a container of numbered
+ * entries: text tables, read one record at a time; blobs, read whole; and
+ * record tables of fixed-size records, read one record at a time or whole.
+ * docs/df.md has the file format. The reader reads the data with the
+ * sp_nex_data functions in a NEX and the sp_dot_data functions in a dot
+ * command (file/file.h).
  *
  * The reader is sp_df_dispatch, in an 8K CODE page that the program
  * chooses. The functions here are small and run in main memory: each one
@@ -65,10 +69,11 @@ typedef struct {
 #define SP_DF_NEWLINE    0x0A
 
 /*
- * sp_df_open: find the data in the NEX, check its header, and read the
- * directory into the DIR pages. Call it once, before any other function
- * here; until it succeeds, every other call fails. It copies cfg.
- * Returns 0; SP_NEX_NO_HANDLE or SP_NEX_NO_DATA (file/file.h); an esxDOS
+ * sp_df_open: find the data in the program's file, check its header, and
+ * read the directory into the DIR pages. Call it once, before any other
+ * function here; until it succeeds, every other call fails. It copies cfg.
+ * Returns 0; SP_NEX_NO_HANDLE or SP_NEX_NO_DATA in a NEX, SP_DOT_NO_HANDLE
+ * or SP_DOT_NO_DATA in a dot command (file/file.h); an esxDOS
  * error code; or SP_DF_E_BAD for a wrong magic or version, or a directory
  * larger than the DIR pages hold.
  */
@@ -76,9 +81,11 @@ uint8_t sp_df_open(const sp_df_cfg_t *cfg);
 
 /*
  * sp_df_open_at: sp_df_open for a program that knows where the data starts.
- * It sets sp_nex_base to base, the file offset of the data file's first
- * byte, in place of sp_nex_data_open, which seeks to the end of the file.
- * Returns what sp_df_open returns, but never SP_NEX_NO_DATA.
+ * It sets sp_nex_base (in a dot command, sp_dot_base) to base, the file
+ * offset of the data file's first byte, in place of sp_nex_data_open
+ * (sp_dot_data_open), which seeks to the end of the file.
+ * Returns what sp_df_open returns, but never SP_NEX_NO_DATA or
+ * SP_DOT_NO_DATA.
  */
 uint8_t sp_df_open_at(const sp_df_cfg_t *cfg, uint32_t base);
 

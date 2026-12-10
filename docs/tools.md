@@ -161,7 +161,7 @@ sp.py lib add FUNCTION BANK
 
 Adds the file of the library function `FUNCTION` to a list. `BANK` is a bank name, a bank number, a page name, or `main` for main memory. A page is given by its name only, because a page number can also be a bank number.
 
-It then adds every library function that `FUNCTION` calls, and the functions that those call, to the same list. The tool finds them in the `**Calls**` line of each function in `docs/*.md`. Each file goes into the list once.
+It then adds every library function that `FUNCTION` calls, and the functions that those call, to the same list. The tool finds them in the `**Calls**` line of each function in `docs/*.md`. In a dot command project, a function with a `**Calls in a dot command**` line takes that line instead. Each file goes into the list once.
 
 A file can be in only one list of a project, because two copies would define the same name twice in the link. So:
 
@@ -286,6 +286,16 @@ sp.py nex append NEX DATA OUTPUT
 Writes `OUTPUT`: the NEX file `NEX`, then the bytes of `DATA`, then an 8-byte trailer. The trailer is the offset where `DATA` starts (the size of `NEX`) as a 32-bit little-endian number, and the bytes `NXAD`. The program reads it with `sp_nex_data_open` ([file.md](file.md#data-appended-to-a-nex)). `OUTPUT` must be a different file from the other two.
 
 The command stops with an error when `NEX` is not a NEX file, when its header is older than version 1.2 or has no file handle address (the program did not link `sp_nex_fd.asm`, so `.nexload` would close the file before the program starts), when the address is below 0x4000 (`.nexload` then puts the handle in register C, not in the program), or when `NEX` already ends with a trailer.
+
+### sp.py dotn append
+
+```
+sp.py dotn append DOT DATA OUTPUT
+```
+
+The same for a dot command. Writes `OUTPUT`: the dot command `DOT`, then the bytes of `DATA`, then the same 8-byte trailer, with the size of `DOT` as the offset. The program reads it with `sp_dot_data_open` and the other `sp_dot_` functions, through its own file, which NextZXOS leaves open while the dot command runs ([file.md](file.md#data-appended-to-a-dot-command)). `OUTPUT` must be a different file from the other two.
+
+The command stops with an error when `DOT` is empty, when it is a NEX file (use `sp.py nex append`), or when it already ends with a trailer.
 
 ### sp.py audit
 
@@ -487,7 +497,7 @@ A step that changes the `Makefile` template needs the old template as its merge 
 
 ## `sp_df.py`
 
-`tools/sp_df.py` builds a data file: one container of text tables, binary blobs and record tables, which `sp.py nex append` puts on the end of a NEX. It also writes a C header with the entry numbers and the layout of each record table. [df.md](df.md) describes the file format and the reader. Like `sp.py`, it needs Python 3.9 or later and nothing outside the standard library.
+`tools/sp_df.py` builds a data file: one container of text tables, binary blobs and record tables, which `sp.py nex append` puts on the end of a NEX, or `sp.py dotn append` on the end of a dot command. It also writes a C header with the entry numbers and the layout of each record table. [df.md](df.md) describes the file format and the reader. Like `sp.py`, it needs Python 3.9 or later and nothing outside the standard library.
 
 ```
 sp_df.py build DIR

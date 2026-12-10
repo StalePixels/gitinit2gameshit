@@ -21,7 +21,11 @@ CFLAGS := +zxn -vn -clib=sdcc_iy -SO3 --opt-code-size -Isrc
 # not checked here.
 NOT_LIBRARY := src/vidplayer/video_%.asm
 SRCS = $(filter-out $(NOT_LIBRARY),$(shell find $(DIRS) \( -name '*.c' -o -name '*.asm' \) | sort))
-DOTN_ONLY := src/mem/sp_page_alloc.c src/mem/sp_page_free.c src/mem/sp_page_run_reserve.c
+DOTN_ONLY := src/mem/sp_page_alloc.c src/mem/sp_page_free.c src/mem/sp_page_run_reserve.c \
+	src/file/sp_dot_data_state.c src/file/sp_dot_data_open.c src/file/sp_dot_data_seek.c \
+	src/file/sp_dot_data_seek_fwd.c src/file/sp_dot_data_seek_bwd.c src/file/sp_dot_data_read.c \
+	src/file/sp_dot_map_state.c src/file/sp_dot_map_load.c src/file/sp_dot_map_read.c \
+	src/file/sp_dot_map_read_page.c
 NEX_ONLY := src/vidplayer/vp_nex.c src/vidplayer/vp_nex_map.c src/file/sp_dot_run.c
 CORE_30303 = $(filter src/cache/%,$(SRCS))
 

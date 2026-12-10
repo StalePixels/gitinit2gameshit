@@ -1,6 +1,6 @@
 # df
 
-A data file appended to the program's NEX: text tables read one record at a time, plain or packed, blobs read whole, and record tables of fixed-size records, read one record at a time or whole. NEX only: a dot command has no NEX file, so in a dot command `sp_df_open` and `sp_df_open_at` return `SP_NEX_NO_HANDLE`. The files compile with `-Ddotn`, so a dot command build does not stop.
+A data file appended to the program's NEX or dot command: text tables read one record at a time, plain or packed, blobs read whole, and record tables of fixed-size records, read one record at a time or whole.
 
 ```c
 #include "df/df.h"
@@ -8,7 +8,7 @@ A data file appended to the program's NEX: text tables read one record at a time
 
 Compile with `-I` set to this repo's `src/` folder.
 
-`tools/sp_df.py` builds the data file and its C header from a data folder ([tools.md](tools.md)). `sp.py nex append` puts the data file on the end of the NEX ([tools.md](tools.md), [file.md](file.md#data-appended-to-a-nex)). The program reads it through the NEX file that `.nexload` leaves open.
+`tools/sp_df.py` builds the data file and its C header from a data folder ([tools.md](tools.md)). `sp.py nex append` puts the data file on the end of a NEX ([tools.md](tools.md#sppy-nex-append), [file.md](file.md#data-appended-to-a-nex)), and `sp.py dotn append` on the end of a dot command ([tools.md](tools.md#sppy-dotn-append), [file.md](file.md#data-appended-to-a-dot-command)). A NEX reads it through the NEX file that `.nexload` leaves open, with the `sp_nex_data` functions. A dot command reads it through its own file, which NextZXOS leaves open while it runs, with the `sp_dot_data` functions. The reader picks them by the build: a dot command build is compiled with `-Ddotn`.
 
 ## How the reader works
 
@@ -18,7 +18,7 @@ The reader keeps what it reads often in 8K RAM pages of its own, so most calls r
 
 | Page | Holds |
 |---|---|
-| CODE | `sp_df_dispatch` and the `sp_nex_data_*` functions it calls |
+| CODE | `sp_df_dispatch` and the `sp_nex_data_*` functions it calls (`sp_dot_data_*` in a dot command) |
 | stage | the directory on its way to the DIR pages, a packed entry while it is unpacked, each piece of a raw entry on its way to a bank, and in its last 1K, a block on its way to the CACHE page |
 | DIR | the directory, 8 bytes an entry, 1,024 entries a page |
 | POOL | 4,096 words: the record offsets of the plain text tables read last, and the two lists of the packed text tables read last |
@@ -35,7 +35,7 @@ A packed text table's two lists go in the POOL page the same way. To read a reco
 
 A split text table is several entries, one after the other. The reader takes the id of the first one and an index over the whole table. While the index is not below the record count of the entry and the entry has flag bit 1, it subtracts that count and moves to the next entry.
 
-A NextZXOS seek costs more the further into the file it goes, and the data file is at the end of the NEX, after its code. So with a CACHE page, every read of up to 1,024 bytes goes through it: a record, a record's offsets, a small packed entry. The page holds eight blocks, each the 1K of the data file from an offset that is a multiple of 1,024. A read copies its bytes from the blocks. A block that is not there is read in place of the one used least recently: one seek and one read of 1K. Records read one after another from a few tables then cost no file call. Larger reads (the directory, the pool words of a large table, a packed chunk, a load into a bank) go to the file. `sp_nex_data_seek` makes no call when the file is already at the position asked for ([file.md](file.md#sp_nex_data_seek)).
+A NextZXOS seek costs more the further into the file it goes, and the data file is at the end of the program's file, after its code. So with a CACHE page, every read of up to 1,024 bytes goes through it: a record, a record's offsets, a small packed entry. The page holds eight blocks, each the 1K of the data file from an offset that is a multiple of 1,024. A read copies its bytes from the blocks. A block that is not there is read in place of the one used least recently: one seek and one read of 1K. Records read one after another from a few tables then cost no file call. Larger reads (the directory, the pool words of a large table, a packed chunk, a load into a bank) go to the file. `sp_nex_data_seek` and `sp_dot_data_seek` make no call when the file is already at the position asked for ([file.md](file.md#sp_nex_data_seek)).
 
 z88dk's `dzx7_standard` unpacks the packed blobs, record tables and text table chunks. z88dk links it in main memory unless the program moves its library.
 
@@ -51,7 +51,7 @@ z88dk's `dzx7_standard` unpacks the packed blobs, record tables and text table c
 ## Rules for the caller
 
 - Link `sp_df_req.c` and `sp_df_call.c` in main memory, with `sp_far8`. `sp_df_call` changes MMU6 itself, and the reader reads `sp_df_req` while MMU6 and MMU7 hold the reader's pages. The other functions (`sp_df_open.c`, `sp_df_open_at.c`, `sp_df_count.c`, `sp_df_text.c`, `sp_df_rec.c`, `sp_df_load.c`, `sp_df_load_far.c`, `sp_df_load_bank.c`, `sp_df_buf_bad.c`) may be in main memory or in a bank: `sp_far8` puts MMU6 back before it returns, and the reader puts MMU7 back, so a caller in a bank gets its own pages again.
-- Link `sp_df_dispatch.c` in its own 8K CODE page, with `sp_nex_data_open.c`, `sp_nex_data_seek.c` and `sp_nex_data_read.c` in the same page or in main memory. Link `sp_nex_fd.asm` in main memory ([file.md](file.md#sp_nex_fd)).
+- Link `sp_df_dispatch.c` in its own 8K CODE page, with `sp_nex_data_open.c`, `sp_nex_data_seek.c` and `sp_nex_data_read.c` in the same page or in main memory. Link `sp_nex_fd.asm` in main memory ([file.md](file.md#sp_nex_fd)). In a dot command, link `sp_dot_data_open.c`, `sp_dot_data_seek.c` and `sp_dot_data_read.c` in their place, and `sp_dot_data_state.c` in main memory ([file.md](file.md#sp_dot_data_state)).
 - Give the reader its own stage, DIR and POOL pages, a CHUNK page when the data has a packed text table, and a CACHE page if you can spare one. Nothing else may use them while the program reads the data file, and nothing may write the CACHE page while the data file is open. With `chunk_page` 0, a read from a packed text table fails. With `cache_page` 0, every read goes to the file. In a NEX every RAM page that the NEX does not load is free for this.
 - Every buffer passed to `sp_df_text`, `sp_df_rec` and `sp_df_load` must lie in 0x6000 to 0xBFFF. Below 0x4000 is the ROM during the call, 0x4000 to 0x5FFF is the stage, and 0xC000 up is the reader and its pages. Any other buffer gets `SP_DF_ERR`.
 - The stack must be in main memory, below 0xC000.
@@ -83,7 +83,7 @@ Every page is an 8K page number as the MMU takes it. In a NEX a bank page is the
 
 ## The file format
 
-All numbers are little-endian. Offsets are from the first byte of the data file, which `sp_nex_data_seek` takes as position 0.
+All numbers are little-endian. Offsets are from the first byte of the data file, which `sp_nex_data_seek` and `sp_dot_data_seek` take as position 0.
 
 ### Header
 
@@ -175,14 +175,14 @@ With flag bit 2 clear (charset `ascii7`): 0x20 to 0x7E are ASCII except 0x60, th
 uint8_t sp_df_open(const sp_df_cfg_t *cfg);
 ```
 
-Copies `cfg`, finds the data at the end of the NEX, checks its header, and reads the directory into the DIR pages. It empties the pool. Call it once at start.
+Copies `cfg`, finds the data at the end of the program's file, checks its header, and reads the directory into the DIR pages. It empties the pool. Call it once at start.
 
 **Arguments**
 - `cfg`: the pages of the reader. Copied; it can be on the stack.
 
-**Returns** 0; `SP_NEX_NO_HANDLE` or `SP_NEX_NO_DATA` ([file.md](file.md)); an esxDOS error code; or `SP_DF_E_BAD` for a wrong magic or version, more entries than `dir_pages` DIR pages hold, or an entry larger than the reader takes.
+**Returns** 0; `SP_NEX_NO_HANDLE` or `SP_NEX_NO_DATA` in a NEX, `SP_DOT_NO_HANDLE` or `SP_DOT_NO_DATA` in a dot command ([file.md](file.md)); an esxDOS error code; or `SP_DF_E_BAD` for a wrong magic or version, more entries than `dir_pages` DIR pages hold, or an entry larger than the reader takes.
 
-**Changes** The NEX file position, the DIR pages and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position, the DIR pages and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`.
 
@@ -194,19 +194,21 @@ Copies `cfg`, finds the data at the end of the NEX, checks its header, and reads
 uint8_t sp_df_open_at(const sp_df_cfg_t *cfg, uint32_t base);
 ```
 
-`sp_df_open` for a program that already knows where the data file starts in the NEX. It sets `sp_nex_base` to `base` and does not call `sp_nex_data_open`, which reads the file size and seeks to the trailer at the end of the file. That seek is one NextZXOS call, but it takes longer the further into the file it goes: seconds in a NEX with hundreds of megabytes appended. The rest is as `sp_df_open`: it copies `cfg`, checks the header, reads the directory into the DIR pages and empties the pool.
+`sp_df_open` for a program that already knows where the data file starts in its file. It sets `sp_nex_base` (in a dot command, `sp_dot_base`) to `base` and does not call `sp_nex_data_open` (`sp_dot_data_open`), which reads the file size and seeks to the trailer at the end of the file. That seek is one NextZXOS call, but it takes longer the further into the file it goes: seconds in a NEX with hundreds of megabytes appended. The rest is as `sp_df_open`: it copies `cfg`, checks the header, reads the directory into the DIR pages and empties the pool.
 
-A program learns `base` without a seek from the size of what it appends (the data file starts that many bytes before the end of the file, and `sp_nex_map_size` gives the file size), or from the trailer, read with `sp_nex_map_read` ([file.md](file.md#fast-reads-of-the-appended-data)).
+A program learns `base` without a seek from the size of what it appends (the data file starts that many bytes before the end of the file, and `sp_nex_map_size` gives the file size), or from the trailer, read with `sp_nex_map_read` ([file.md](file.md#fast-reads-of-the-appended-data)). A dot command uses `sp_dot_map_size` and `sp_dot_map_read` ([file.md](file.md#data-appended-to-a-dot-command)).
 
 **Arguments**
 - `cfg`: the pages of the reader. Copied; it can be on the stack.
 - `base`: the file offset of the data file's first byte. Not checked: a wrong one gives `SP_DF_E_BAD`, or an esxDOS error code.
 
-**Returns** 0; `SP_NEX_NO_HANDLE` ([file.md](file.md)); an esxDOS error code; or `SP_DF_E_BAD` for a wrong magic or version, more entries than `dir_pages` DIR pages hold, or an entry larger than the reader takes.
+**Returns** 0; `SP_NEX_NO_HANDLE` in a NEX ([file.md](file.md)); an esxDOS error code; or `SP_DF_E_BAD` for a wrong magic or version, more entries than `dir_pages` DIR pages hold, or an entry larger than the reader takes.
 
-**Changes** `sp_nex_base`, the NEX file position, the DIR pages and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** `sp_nex_base` (in a dot command, `sp_dot_base`), the file position, the DIR pages and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`, `sp_nex_fd`.
+
+**Calls in a dot command** `sp_df_req`, `sp_df_call`, `sp_dot_data_state`.
 
 **Since** `0.1.0`
 
@@ -245,7 +247,7 @@ Reads record `index` of text table `id` into `buf` and puts a 0 byte after it. T
 
 **Returns** the record length without the 0 byte, or `SP_DF_ERR` when `id` is not a text table, `index` is past its end, `buf` is outside 0x6000 to 0xBFFF, the record and its 0 byte do not fit, the table is packed and `chunk_page` is 0, or a read fails.
 
-**Changes** The NEX file position, the POOL page, the CHUNK page and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position, the POOL page, the CHUNK page and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`, `sp_df_buf_bad`.
 
@@ -266,7 +268,7 @@ Reads record `index` of raw record table `id` into `buf`: one seek and one read,
 
 **Returns** the record size, or `SP_DF_ERR` when `id` is not a raw record table, `index` is past its end, the record does not lie in 0x6000 to 0xBFFF, or a read fails.
 
-**Changes** The NEX file position. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`, `sp_df_buf_bad`.
 
@@ -287,7 +289,7 @@ Reads blob or record table `id` into `buf`, unpacked when it is packed.
 
 **Returns** the unpacked size, or `SP_DF_ERR` when `id` is not a blob or a record table, `buf` is outside 0x6000 to 0xBFFF, the entry is larger than `size`, or a read fails.
 
-**Changes** The NEX file position and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position and the stage page. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`, `sp_df_buf_bad`.
 
@@ -309,7 +311,7 @@ Reads blob or record table `id`, unpacked, into a 16K bank. Code in a bank calls
 
 **Returns** 0, or 1 when `id` is not a blob or a record table, `addr` is below 0xC000, the entry is larger than `size`, `size` passes 0xFFFF, or a read fails.
 
-**Changes** The NEX file position, the stage page and the bank. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position, the stage page and the bank. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`.
 
@@ -329,7 +331,7 @@ Reads blob or record table `id`, unpacked, into the start of 16K bank `bank`. Th
 
 **Returns** 0, or 1 when `id` is not a blob or a record table, it is larger than 16K, or a read fails.
 
-**Changes** The NEX file position, the stage page and the bank. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position, the stage page and the bank. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_df_call`.
 
@@ -400,14 +402,16 @@ void *sp_df_dispatch(void);
 
 The reader. `sp_df_call` runs it through `sp_far8`. It reads the request in `sp_df_req`, maps the stage page in MMU2 and its own pages in MMU7, does the work, puts MMU2 and MMU7 back and stores the result in `sp_df_req.result`.
 
-Link it in an 8K CODE page of its own (`sp.py bank add NAME PAGE --page`, then `sp.py lib add sp_df_dispatch NAME`). `sp.py lib add` puts `sp_df_req` and `sp_nex_fd` in main memory: the doc of `sp_df_req` says it links there, and `sp_nex_fd.asm` is in `SECTION data_user`.
+Link it in an 8K CODE page of its own (`sp.py bank add NAME PAGE --page`, then `sp.py lib add sp_df_dispatch NAME`). `sp.py lib add` puts `sp_df_req` and `sp_nex_fd` in main memory: the doc of `sp_df_req` says it links there, and `sp_nex_fd.asm` is in `SECTION data_user`. In a dot command it adds the `sp_dot_data` functions in place of the `sp_nex_data` ones, and puts `sp_df_req` and `sp_dot_data_state` in main memory.
 
 The link prints `integer range` warnings for `sp_df_dispatch.c`, one for each place where zsdcc takes the high byte of the address of one of the reader's arrays as `address / 256`. z88dk links a CODE page's sections at an address above 0xFFFF that carries the bank number, so the quotient does not fit a byte. The linker keeps its low 8 bits, which are the high byte of the address at 0xC000 to 0xDFFF, so the code is right.
 
 **Returns** 0.
 
-**Changes** The NEX file position, the stage, DIR, POOL and CHUNK pages. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
+**Changes** The file position, the stage, DIR, POOL and CHUNK pages. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".
 
 **Calls** `sp_df_req`, `sp_nex_data_open`, `sp_nex_data_seek`, `sp_nex_data_read`.
+
+**Calls in a dot command** `sp_df_req`, `sp_dot_data_open`, `sp_dot_data_seek`, `sp_dot_data_read`.
 
 **Since** `0.1.0`

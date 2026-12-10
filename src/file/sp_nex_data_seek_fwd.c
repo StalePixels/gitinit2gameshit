@@ -1,10 +1,10 @@
-#include <errno.h>
+#include <stdint.h>
 #include <arch/zxn/esxdos.h>
 #include "file/file.h"
+#include "file/appended/nex.h"
+#include "file/appended/seek_by.h"
 
 uint8_t sp_nex_data_seek_fwd(uint32_t n)
 {
-    errno = 0;
-    esx_f_seek(sp_nex_fd, n, ESX_SEEK_FWD);
-    return (uint8_t)errno;
+    return appended_seek_by(sp_nex_fd, n, ESX_SEEK_FWD);
 }

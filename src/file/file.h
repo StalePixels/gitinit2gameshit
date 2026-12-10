@@ -17,6 +17,12 @@
  * data straight from the SD card, through the NEX file's map of card
  * addresses (NEX only). See "Fast reads of the appended data" in file.md.
  *
+ * sp_dot_data_open, sp_dot_data_seek, sp_dot_data_seek_fwd,
+ * sp_dot_data_seek_bwd, sp_dot_data_read, sp_dot_map_load, sp_dot_map_read
+ * and sp_dot_map_read_page do the same for data appended to a dot command's
+ * own file (dot commands only: a NEX build stops with #error). See "Data
+ * appended to a dot command" in file.md.
+ *
  * sp_dot_run runs a dot command from a NEX (NEX only: a -Ddotn build stops
  * with #error).
  *
@@ -290,5 +296,52 @@ uint8_t sp_nex_map_read(uint32_t pos, void *buf, uint16_t size);
  * Calls: sp_nex_map_read.
  */
 uint8_t sp_nex_map_read_page(uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
+
+/*
+ * The appended-data functions of a dot command. Each works as the sp_nex_
+ * function with the same ending, on the dot command's own file, which
+ * NextZXOS leaves open while the dot command runs: each call gets its
+ * handle with esx_m_gethandle. The data file and the trailer are the same;
+ * "sp.py dotn append" writes them. For a dot command only: a NEX build of
+ * these files stops with #error. See "Data appended to a dot command" in
+ * file.md.
+ */
+
+/* Results: the same values as the SP_NEX_ results. */
+#define SP_DOT_NO_HANDLE    0xF0    /* esx_m_gethandle gave no handle */
+#define SP_DOT_NO_DATA      0xF1    /* the dot command has no appended data */
+#define SP_DOT_MAP_FULL     0xF2    /* the file map does not fit in the pages given: run .DEFRAG on the dot command */
+#define SP_DOT_MAP_END      0xF3    /* the bytes are past the end of the file, or no map is loaded */
+#define SP_DOT_MAP_TOKEN    0xF4    /* the card sent a bad data token */
+#define SP_DOT_MAP_PER_PAGE 1024
+#define SP_DOT_MAP_STEP     1
+
+/*
+ * sp_dot_base: the file offset of the first byte of the appended data, set
+ * by sp_dot_data_open. sp_dot_pos: the file position as sp_dot_data_seek
+ * and sp_dot_data_read leave it, or SP_DOT_POS_UNKNOWN; a program that
+ * moves the position of its own file itself sets it to SP_DOT_POS_UNKNOWN.
+ * Both are in sp_dot_data_state.c.
+ */
+extern uint32_t sp_dot_base;
+extern uint32_t sp_dot_pos;
+#define SP_DOT_POS_UNKNOWN  0xFFFFFFFFUL
+
+uint8_t sp_dot_data_open(void);
+uint8_t sp_dot_data_seek(uint32_t pos);
+uint8_t sp_dot_data_seek_fwd(uint32_t n);
+uint8_t sp_dot_data_seek_bwd(uint32_t n);
+uint16_t sp_dot_data_read(void *buf, uint16_t size);
+
+/* The state of the sp_dot_map functions, in sp_dot_map_state.c. */
+extern void (*sp_dot_map_progress)(uint32_t done, uint32_t total);
+extern const uint8_t *sp_dot_map_pages;
+extern uint16_t sp_dot_map_n;
+extern uint8_t sp_dot_map_flags;
+extern uint32_t sp_dot_map_size;
+
+uint8_t sp_dot_map_load(const uint8_t *pages, uint8_t n);
+uint8_t sp_dot_map_read(uint32_t pos, void *buf, uint16_t size);
+uint8_t sp_dot_map_read_page(uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
 
 #endif

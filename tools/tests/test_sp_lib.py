@@ -63,5 +63,20 @@ class LibAddTests(unittest.TestCase):
         self.assertIn("sp_far8 is called by sp_df_call, which links in main memory", text)
 
 
+    def test_a_dot_command_takes_the_dot_calls(self):
+        with open(os.path.join(self.root, "banks.mk")) as f:
+            text = f.read()
+        with open(os.path.join(self.root, "banks.mk"), "w") as f:
+            f.write(text.replace("SP_TYPE := nex", "SP_TYPE := dotn"))
+        status, text = self.sp("lib", "add", "sp_df_dispatch", "reader")
+        self.assertEqual(status, 0, text)
+        self.assertEqual(self.names("src/reader/reader.lst"),
+                         ["sp_df_dispatch", "sp_dot_data_open", "sp_dot_data_seek", "sp_dot_data_read"])
+        self.assertEqual(self.names("src/main.lst"), ["main", "sp_df_req", "sp_dot_data_state"])
+        status, text = self.sp("lib", "add", "sp_df_open_at", "main")
+        self.assertEqual(status, 0, text)
+        self.assertNotIn("sp_nex_fd", self.names("src/main.lst"))
+
+
 if __name__ == "__main__":
     unittest.main()
