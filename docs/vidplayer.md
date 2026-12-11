@@ -346,7 +346,7 @@ Opens a video that is part of the NEX's own file: file sectors `first` to `first
 How a program uses it:
 
 - Each video starts on a sector boundary of the NEX file: the player streams whole sectors. Appended data starts at `sp_nex_base`, so `sp_nex_base` must be a multiple of 512, and each video must start at a multiple of 512 inside the data. Then `first` is `sp_nex_base / 512` plus the video's sector in the data.
-- Before the first call: `vp_nex_init` and `sp_nex_map_load`, with `sp_nex_fd.asm`, `sp_nex_map_state.c` and `sp_nex_map_load.c` linked as [file.md](file.md) says. The map pages stay as `sp_nex_map_load` left them while videos are opened.
+- Before the first call: `vp_nex_init` and `sp_nex_map_load`, with `sp_nex_fd.asm`, `sp_nex_map_state.c`, `sp_nex_map_load.c` and `sp_file_map_load.c` linked as [file.md](file.md) says. The map pages stay as `sp_nex_map_load` left them while videos are opened.
 - The program finds where the appended data starts with `sp_nex_data_open`, or from the file size in `sp_nex_map_size` when it knows the size of its data. On a NEX of hundreds of megabytes, each of `sp_nex_data_open` and `sp_nex_map_load` takes seconds, because NextZXOS follows the file's cluster chain to its end.
 - The fragment limit is the same as for `vp_nex_open`: at most `VP_NEX_FRAGMENTS` pieces a video. A file map entry covers at most 32 MB, but contiguous entries join into one piece.
 

@@ -24,6 +24,25 @@ It needs Python 3.9 or later and nothing outside Python's standard library. Run 
 
 A `.lst` file has one file name on each line. A path in a `.lst` is relative to the folder of the `.lst`. `sp.py` writes library files as relative paths, for example `../lib/gitinit2gameshit/src/layer2/sp_l2_clear.c` in `src/main.lst`. Add your own `.c` and `.asm` files to a `.lst` by hand.
 
+### File lists
+
+A line that starts with `@` takes in another list: `@../lib/gitinit2gameshit/src/file/sp_nex_map_read.lst` compiles every file that list names. Its path is relative to the list that names it, and a list it takes in can take in others. A library function with a list of its own has it beside its source, with the function's name, for example `src/file/sp_nex_map_read.lst`. That list names the function's file and has an `@` line for the list of each library function it calls, so one `@` line brings everything the function needs. The library folder docs say which functions have a list.
+
+Some code must link in main memory. Such a function's list, `NAME.lst`, takes in `NAME_main.lst`, which holds its file and the lists of what it calls. The build follows these rules:
+
+- Main memory compiles `src/main.lst` and every list called `*_main.lst` that any list of the project reaches, at any depth.
+- A bank or page compiles the files of its list that main memory does not have. It calls the copy in main memory.
+- Each list compiles a file once, however many `@` lines bring it.
+- Two banks or pages that both have a file stop the build, because code in one bank cannot call into another:
+
+  ```
+  FILE is in two lists, src/one/one.lst and src/two/two.lst, directly or through their @ lines. Code in one bank or page cannot call into another. Put the function that brings it in main memory, or put both functions in the same bank or page.
+  ```
+
+- A list that is missing stops the build with `the file list LIST is missing`.
+
+The `Makefile` that `sp.py new` writes does this in make: `sp_lst_expand`, `sp_lst_lists` and `sp_lst_srcs` read the lists, and `SP_SRCS_main` and `SP_SRCS_NAME` hold the files that main memory and each bank or page compile. A change to a list or to a file it brings compiles that list's object again.
+
 Each build type has its own folder in `build/`: `make` builds the debug type, `build/debug/NAME.nex` for a NEX and `build/debug/NAME` for a dot command, and `make release` builds the release type, `build/release/NAME.nex` or `build/release/NAME`. The program has the same name in every type; only the folder tells them apart. A type's object files and link map are in its `tmp/`, for example `build/debug/tmp/`. `BUILD_TYPE` in the `Makefile` names the type and the folder. Each type builds only what changed in its own folder, so a change of type never needs a clean. `make clean` deletes `build/` and `zcc_opt.def`.
 
 `make` prints one short line for each compile and for the link. `make V=1` prints the full commands, which run `zcc` in Docker. z88dk's own `Notice` lines and compiler warnings are printed in both cases.
@@ -58,10 +77,12 @@ SP_PRAGMAS := -pragma-define:CRT_ORG_BANK_41_H=0xC000   # extra zcc options from
 SP_ASSETS_main :=               # data files of each list, from sp.py asset add
 SP_ASSETS_gfx := art/ball.spr
 SP_ASSETS_ui :=
-SP_BANK_OBJS :=                 # the bank and page object files to link
+SP_BANK_OBJS =                  # the bank and page object files to link
 ```
 
-For each bank there is a rule that compiles its `.lst` with `--codesegBANK_NN --constsegBANK_NN --datasegBANK_NN --bsssegBANK_NN`. For each page the rule uses its section, `BANK_NN_L` or `BANK_NN_H`, in the same four options. A bank or page is linked only when its `.lst` names at least one file.
+For each bank there is a rule that compiles the files in `SP_SRCS_NAME` ([File lists](#file-lists)) with `--codesegBANK_NN --constsegBANK_NN --datasegBANK_NN --bsssegBANK_NN`. For each page the rule uses its section, `BANK_NN_L` or `BANK_NN_H`, in the same four options. A bank or page is linked only when its list has a file that main memory does not have.
+
+`banks.mk` starts with a check that the `Makefile` has the file list code. With a `Makefile` from before framework 0.2.0, `make` stops with `banks.mk needs the Makefile of framework 0.2.0 or later`. Run [`sp_upgrade.py`](#sp_upgradepy).
 
 For each page in the second half of a bank, `SP_PRAGMAS` sets `CRT_ORG_BANK_NN_H` to 0xC000 (see [Pages](#pages)).
 
@@ -69,7 +90,7 @@ With `SP_CORE`, `SP_PRAGMAS` also defines `SP_CORE_REQUIRED` for the compiler an
 
 For a dot command, `SP_PRAGMAS` also sets z88dk's `DOTN_LAST_PAGE` to the highest 8K page of a bank (`2 * bank + 1`) or a page, and to at least 11. The dot command's page table has one entry for each page up to that one.
 
-The bank rules use names that the `Makefile` defines: `CC`, `CFLAGS`, `TMP_DIR`, `DEPS`, the `dirs` target, the `sp_lst_files` function, and `Q` and `SAY` for the output (`banks.mk` gives these two defaults). A `Makefile` that you write yourself must define them too, and must define `sp_lst_files` and `DEPS` before `include banks.mk`: make expands a rule's prerequisites when it reads the rule, so names defined later are empty there and a changed file does not rebuild its bank. `DEPS` also names the framework's headers through `SP_LIB`, which `banks.mk` sets, so it is defined with `=`, not `:=`, and a change to a framework header compiles every bank again.
+The bank rules use names that the `Makefile` defines: `CC`, `CFLAGS`, `TMP_DIR`, `DEPS`, the `dirs` target, the file list functions and `SP_SRCS_NAME`, and `Q` and `SAY` for the output (`banks.mk` gives these two defaults). A `Makefile` that you write yourself must define them too. It must define the file list functions and `DEPS` before `include banks.mk`, because make expands a rule's prerequisites when it reads the rule: names defined later are empty there, and a changed file does not rebuild its bank. `SP_SRCS_NAME` comes after `include banks.mk`, because it needs the bank names. `DEPS` also names the framework's headers through `SP_LIB`, which `banks.mk` sets, so it is defined with `=`, not `:=`, and a change to a framework header compiles every bank again.
 
 `sp.py` reads `banks.mk` back to learn the project. It finds the project from the current directory, or from the directory given with `-C`, by looking for `banks.mk` there and in the directories above it.
 
@@ -159,7 +180,16 @@ Shows the build type, the framework path, and each list: main memory first, then
 sp.py lib add FUNCTION BANK
 ```
 
-Adds the file of the library function `FUNCTION` to a list. `BANK` is a bank name, a bank number, a page name, or `main` for main memory. A page is given by its name only, because a page number can also be a bank number.
+Adds the library function `FUNCTION` to a list. `BANK` is a bank name, a bank number, a page name, or `main` for main memory. A page is given by its name only, because a page number can also be a bank number.
+
+A function with a list of its own ([File lists](#file-lists)) gets one line, `@` and the path of its list:
+
+- A function that must link in main memory (the rules below) goes into `src/main.lst` whatever list you choose, and the command prints a line that says so.
+- The parts of the function that must link in main memory go there through their `_main` lists, with no line of their own. The command lists each library function that comes with the line, and where it goes.
+- The line is in only one list. A line already in the chosen list is not added again; a line in another list stops the command.
+- When the line would put a file in two banks or pages, the command stops with the same message as the build, and changes no file.
+
+The rest of this section is about a function without a list of its own.
 
 It then adds every library function that `FUNCTION` calls, and the functions that those call, to the same list. The tool finds them in the `**Calls**` line of each function in `docs/*.md`. In a dot command project, a function with a `**Calls in a dot command**` line takes that line instead. Each file goes into the list once.
 
@@ -399,7 +429,7 @@ Each command in `sp.py` is a function with the decorator `@command("word")` or `
 
 ## `sp_upgrade.py`
 
-`tools/sp_upgrade.py` upgrades a project to the version of the framework it belongs to. For now it upgrades the `Makefile` and lists old build paths. Like `sp.py`, it needs Python 3.9 or later and nothing outside the standard library. The `Makefile` merge also needs git.
+`tools/sp_upgrade.py` upgrades a project to the version of the framework it belongs to: the `Makefile`, `banks.mk` and the file lists, as each step needs. Like `sp.py`, it needs Python 3.9 or later and nothing outside the standard library. The `Makefile` merge also needs git.
 
 ```
 sp_upgrade.py [-C DIR] [--dry-run | --yes [--write-conflicts]]
@@ -451,6 +481,12 @@ A step searches the project's own text files. It leaves out every `build/` folde
 
 - The `Makefile` merge. `git merge-file` merges three texts: the template that `sp.py new` used at the project's version (the base), the project's `Makefile` (yours), and the template of 0.1.1 (the framework's). A `Makefile` that the project has not changed becomes the one `sp.py new` makes now. A change that the project made is kept. A change that overlaps a change of the template is a conflict. The version line takes no part in the merge: the tool puts it at the end of the comment block at the top afterwards.
 - The old build paths report. Every line in the project's files, other than the `Makefile`, that names an old build path: `build/tmp/`, `build/tmp-*/`, `$(BUILD_DIR)/tmp`, `build/NAME.nex`, `build/NAME-release.nex`, `build/NAME.map`, the dot command `build/NAME`, and `$(BUILD_DIR)/$(NAME)`. The tool does not change these files. Move each path to `build/debug/` or `build/release/`, and their `tmp/`.
+
+0.2.0: file lists take a library function as one `@` line ([File lists](#file-lists)).
+
+- The `Makefile` merge, as for 0.1.1, with the template of 0.2.0. It adds the file list code and makes the main memory rule compile `$(SP_SRCS_main)`.
+- `banks.mk`, written again: each bank rule compiles `$(SP_SRCS_NAME)`.
+- Each line of a project list that names the file of a library function with a list of its own becomes that function's `@` line. The other lines stay as they are. Two lines that bring the same file compile it once, so a line for a function that another line's list also brings can stay.
 
 ### Errors
 

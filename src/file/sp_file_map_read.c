@@ -1,17 +1,23 @@
 /*
- * The work of sp_nex_map_read and sp_dot_map_read: stream bytes of the
- * appended data from the SD card, through the file map that
- * file/appended/map_load.h reads. Include file/appended/nex.h or dot.h
- * first.
+ * The work of sp_file_map_read, which sp_nex_map_read and sp_dot_map_read
+ * call too: stream bytes of a file from the SD card, through the file map
+ * that sp_file_map_load reads.
  */
 #include <stdint.h>
 #include <arch/zxn.h>
+#include "file/file.h"
 
 /* Must be linked below 0xE000: in main memory, or in a CODE page. It maps
  * the pages of the file map in MMU7, one entry at a time, and puts the old
  * MMU7 back before it reads the card. The entry layout is in
- * file/appended/map_load.h. */
+ * sp_file_map_load.c. */
 #define MAPWIN 0xE000
+
+/* The card flags and the page set of the map that the read in progress
+ * uses. sp_file_map_read sets them; a read runs to its end before the next
+ * one starts. */
+static uint8_t appended_flags;
+static const uint8_t *appended_pages;
 
 /* Streams len bytes (1 or more) into buf from the card, starting skip bytes
  * (0 to 511) into the 512-byte block at card address addr. The bytes must
@@ -22,7 +28,7 @@
  * the port is set to 0xEB here. After every 512 bytes the card sends a
  * 2-byte CRC, which is dropped, then 0xFF bytes until the token 0xFE that
  * starts the next block. The block reads use INI, 16 T-states per byte: the
- * fastest the port allows. Returns 0, AD_MAP_TOKEN, or the esxDOS error
+ * fastest the port allows. Returns 0, SP_FILE_MAP_TOKEN, or the esxDOS error
  * code of a failed call. */
 static uint8_t appended_stream(uint32_t addr, uint16_t skip, uint8_t *buf, uint16_t len) __naked __preserves_regs(iyl,iyh) __z88dk_callee
 {
@@ -41,7 +47,7 @@ __asm
     pop ix                      ; ixde = addr, for a NEX
     ld h,b
     ld l,c                      ; hlde = addr, for a dot command
-    ld a,(AD_MAP_FLAGS_ASM)
+    ld a,(_appended_flags)
     and a,#0x7F                 ; bit 7 clear: the call waits for the first token
     rst __ESX_RST_SYS
     defb __ESX_DISK_STRMSTART
@@ -153,13 +159,13 @@ appended_stream_token:
     jp appended_stream_block
 
 appended_stream_bad:
-    ld a,(AD_MAP_FLAGS_ASM)
+    ld a,(_appended_flags)
     rst __ESX_RST_SYS
     defb __ESX_DISK_STRMEND
     ld a,#0xF4                  ; the bad-token result, 0xF4 in both builds
     jr appended_stream_done
 appended_stream_end:
-    ld a,(AD_MAP_FLAGS_ASM)
+    ld a,(_appended_flags)
     rst __ESX_RST_SYS
     defb __ESX_DISK_STRMEND
     jr c,appended_stream_done   ; a = the error code
@@ -192,7 +198,7 @@ static uint8_t appended_stream(uint32_t addr, uint16_t skip, uint8_t *buf, uint1
 
     e.address = addr;
     e.sectors = 0;                  // not used on the Next
-    _esx_stream_card_flags = AD_MAP_FLAGS & 0x7F;  // bit 7 clear: wait for the first token
+    _esx_stream_card_flags = appended_flags & 0x7F;  // bit 7 clear: wait for the first token
     errno = 0;
     if (!esx_disk_stream_start(&e))
         return (uint8_t)errno;
@@ -209,7 +215,7 @@ static uint8_t appended_stream(uint32_t addr, uint16_t skip, uint8_t *buf, uint1
             ;
         if (t != 0xFE) {
             esx_disk_stream_end();
-            return AD_MAP_TOKEN;
+            return SP_FILE_MAP_TOKEN;
         }
         left = 512;
     }
@@ -219,37 +225,39 @@ static uint8_t appended_stream(uint32_t addr, uint16_t skip, uint8_t *buf, uint1
 }
  */
 
-/* Copies entry i of the file map to e: e[0] the card address, e[1] the
+/* Copies entry i of the page set to e: e[0] the card address, e[1] the
  * file sectors up to the end of the entry. e must be below 0xE000. */
 static void appended_map_entry(uint16_t i, uint32_t *e)
 {
     uint8_t old7 = ZXN_READ_REG(REG_MMU7);
     const uint32_t *p = (const uint32_t *)(MAPWIN + ((i & 1023) << 3));
 
-    ZXN_WRITE_MMU7(AD_MAP_PAGES[i >> 10]);
+    ZXN_WRITE_MMU7(appended_pages[i >> 10]);
     e[0] = p[0];
     e[1] = p[1];
     ZXN_WRITE_MMU7(old7);
 }
 
-static uint8_t appended_map_read(uint32_t pos, void *buf, uint16_t size)
+uint8_t sp_file_map_read(const sp_file_map_t *map, uint32_t pos, void *buf, uint16_t size)
 {
     uint32_t e[2], sec, start, avail, addr;
-    uint16_t lo, hi, mid, skip, n;
+    uint16_t lo, hi, mid, first, skip, n;
     uint8_t *p = buf;
     uint8_t err;
 
-    if (AD_MAP_N == 0)
-        return AD_MAP_END;
-    pos += AD_BASE;
-    if (pos + size < pos || pos + size > AD_MAP_SIZE)
-        return AD_MAP_END;
+    if (map->n == 0)
+        return SP_FILE_MAP_END;
+    if (pos + size < pos || pos + size > map->size)
+        return SP_FILE_MAP_END;
+    appended_flags = map->flags;
+    appended_pages = map->pages;
+    first = map->first;
     while (size) {
         /* The entry that holds file sector sec: the first one that ends
-         * after it. */
+         * after it. lo and hi are entries of the page set. */
         sec = pos >> 9;
-        lo = 0;
-        hi = AD_MAP_N - 1;
+        lo = first;
+        hi = first + map->n - 1;
         while (lo < hi) {
             mid = (lo + hi) >> 1;
             appended_map_entry(mid, e);
@@ -259,14 +267,14 @@ static uint8_t appended_map_read(uint32_t pos, void *buf, uint16_t size)
                 lo = mid + 1;
         }
         start = 0;
-        if (lo) {
+        if (lo != first) {
             appended_map_entry(lo - 1, e);
             start = e[1];
         }
         appended_map_entry(lo, e);
         /* Card addresses count bytes (flags bit 1 clear) or 512-byte
          * blocks (bit 1 set). */
-        addr = e[0] + ((AD_MAP_FLAGS & 2) ? sec - start : (sec - start) << 9);
+        addr = e[0] + ((appended_flags & 2) ? sec - start : (sec - start) << 9);
         skip = (uint16_t)pos & 511;
         /* The read stops at the end of the entry and goes on at the next. */
         avail = ((e[1] - sec) << 9) - skip;

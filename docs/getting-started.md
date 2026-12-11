@@ -89,6 +89,8 @@ Main memory is small, so larger programs put code in 16K banks. Code in a bank r
 
    `sp_l2_256_pixel_put` is already in main memory, because `src/main.c` uses it, and code in a bank can call main memory. Read what `lib add` prints. Here it says that `sp_far16` must be in main memory, and points to the "Rules for the caller" of `docs/draw.md`, which say that the plot function must be in the same bank as the draw functions or in main memory.
 
+   For a library function with a list of its own, `lib add` writes one line, `@` and the path of that list, and the list brings everything the function calls ([tools.md](tools.md#file-lists)). The other functions get their file and the files of what they call, one line each.
+
    `sp.py lib remove FUNCTION BANK` takes a function out of a list again, for example one that `new` added to `src/main.lst` and your program no longer calls.
 
 4. Call the bank from `src/main.c`, before `sp_l2_show()`:

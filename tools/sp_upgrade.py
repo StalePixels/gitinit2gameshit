@@ -172,9 +172,118 @@ def makefile_0_1_0(name, build_type, version):
         target="$(BUILD_DIR)/$(NAME).nex" if nex else "$(BUILD_DIR)/$(NAME)") \
         + (MAKEFILE_0_1_0_NEX if nex else MAKEFILE_0_1_0_DOTN)
 
+MAKEFILE_0_1_1_COMMON = r"""# Makefile for {name}. This file is yours to edit; sp.py never changes it.
+# sp.py keeps banks.mk: the framework's path and the banks with their build rules.
+{marker}
+
+NAME := {name}
+BUILD_DIR := build
+
+# Each build type, debug or release, has its own folder in build/, with its
+# objects and the link's files in tmp/. A change of type never needs make clean:
+# each type builds only what changed in its own folder. make release sets it.
+BUILD_TYPE ?= debug
+ifeq ($(filter debug release,$(BUILD_TYPE)),)
+$(error BUILD_TYPE is debug or release, not $(BUILD_TYPE))
+endif
+OUT_DIR := $(BUILD_DIR)/$(BUILD_TYPE)
+TMP_DIR := $(OUT_DIR)/tmp
+
+# A file list and every file it names. Paths in a .lst are relative to the .lst.
+# Defined before banks.mk: make expands a rule's prerequisites when it reads the rule.
+sp_lst_files = $(1) $(addprefix $(dir $(1)),$(shell cat $(1)))
+
+# A change to a header (the project's or the framework's), the pragmas or the build
+# files compiles everything again. SP_LIB is set in banks.mk, so DEPS uses =, not :=.
+DEPS = $(wildcard src/*.h src/*/*.h $(SP_LIB)/src/*/*.h) zpragma.inc banks.mk Makefile
+
+# banks.mk has rules of its own, so name the default target first.
+.DEFAULT_GOAL := all
+include banks.mk
+
+# z88dk runs in its Docker image. The project, and the framework when it is
+# outside the project, are mounted at the same paths as on the host.
+Z88DK_IMAGE ?= z88dk/z88dk:latest
+SP_LIB_ABS := $(abspath $(SP_LIB))
+SP_LIB_MOUNT := $(if $(filter $(CURDIR)/%,$(SP_LIB_ABS)),,-v $(SP_LIB_ABS):$(SP_LIB_ABS))
+Z88DK_RUN = docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp \
+	-v $(CURDIR):$(CURDIR) $(SP_LIB_MOUNT) -w $(1) $(Z88DK_IMAGE)
+
+# make prints one short line per step; make V=1 prints the full commands.
+ifeq ($(V),1)
+Q :=
+SAY := @true
+else
+Q := @
+SAY := @echo
+endif
+
+CC = $(call Z88DK_RUN,$(CURDIR)) zcc
+# The release build sets the deeper register allocator search. That search makes
+# compiling much slower.
+OPT_FLAGS := $(if $(filter release,$(BUILD_TYPE)),--max-allocs-per-node200000)
+CFLAGS = +zxn -vn {startup} -clib=sdcc_iy -SO3 --opt-code-size $(OPT_FLAGS) \
+	-I$(SP_LIB_ABS)/src -pragma-include:$(CURDIR)/zpragma.inc $(SP_PRAGMAS){defines}
+
+.PHONY: all release dirs clean
+all: {target}
+
+release:
+	$(Q)$(MAKE) all BUILD_TYPE=release
+
+dirs:
+	$(Q)mkdir -p $(TMP_DIR)
+
+$(TMP_DIR)/main.o: $(call sp_lst_files,src/main.lst) $(SP_ASSETS_main) $(DEPS) | dirs
+	$(SAY) "  CC    main memory (src/main.lst)"
+	$(Q)$(CC) $(CFLAGS) -c @src/main.lst -o$@
+
+"""
+
+MAKEFILE_0_1_1_NEX = r"""# The link runs inside TMP_DIR, where appmake writes the NEX and the bank files.
+$(OUT_DIR)/$(NAME).nex: $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+	$(SAY) "  LINK  $@"
+	$(Q)rm -f $(TMP_DIR)/$(NAME)_*.bin
+	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \
+		-o$(NAME) -create-app -subtype=nex -Cz"--clean --fullsize --main-fence 0xC000"
+	$(Q)mv $(TMP_DIR)/$(NAME).nex $@
+
+clean:
+	rm -rf $(BUILD_DIR) zcc_opt.def
+
+.DELETE_ON_ERROR:
+"""
+
+MAKEFILE_0_1_1_DOTN = r"""# appmake names a dot command from the first 8 characters of -o, in capitals,
+# so the link runs inside TMP_DIR. Main memory ends below the stack (zpragma.inc).
+$(OUT_DIR)/$(NAME): $(TMP_DIR)/main.o $(SP_BANK_OBJS)
+	$(SAY) "  LINK  $@"
+	$(Q)$(call Z88DK_RUN,$(abspath $(TMP_DIR))) zcc $(CFLAGS) -m main.o $(notdir $(SP_BANK_OBJS)) \
+		-o$(NAME) -create-app -subtype=dotn -Cz"--fullsize --main-fence 0xBBD8"
+	$(Q)mv $(TMP_DIR)/$(NAME) $@
+
+clean:
+	rm -rf $(BUILD_DIR) zcc_opt.def
+
+.DELETE_ON_ERROR:
+"""
+
+
+def makefile_0_1_1(name, build_type, version):
+    """The Makefile that sp.py new wrote from 0.1.1."""
+    nex = build_type == "nex"
+    return MAKEFILE_0_1_1_COMMON.format(
+        name=name,
+        marker=sp.version_marker(version),
+        startup="-startup=1" if nex else "-startup=30",
+        defines="" if nex else " -Ddotn",
+        target="$(OUT_DIR)/$(NAME).nex" if nex else "$(OUT_DIR)/$(NAME)") \
+        + (MAKEFILE_0_1_1_NEX if nex else MAKEFILE_0_1_1_DOTN)
+
 
 OLD_TEMPLATES = {
     "0.1.0": makefile_0_1_0,
+    "0.1.1": makefile_0_1_1,
 }
 
 
@@ -721,6 +830,36 @@ def step_0_1_1(up):
              r"\bbuild/%s(?:-\w+)?(?:\.(?:nex|map)\b|(?![\w./]))" % name, r"\$\(BUILD_DIR\)/\$\(NAME\)"],
             "Old build paths (%s does not change these files):" % PROG,
             skip=("Makefile",))
+
+
+
+@step("0.2.0", "file lists take a library function as one @ line, and the build follows @ lines")
+def step_0_2_0(up):
+    up.merge_makefile()
+    project = sp.Project(up.root)
+    project.load()
+    fw = project.framework()
+    # banks.mk: the bank rules compile the files that the new Makefile works out.
+    up.propose(sp.BANKS_MK, project.banks_mk_text())
+    # Each line for the file of a library function that has a list becomes
+    # that function's @ line. The list brings everything the function calls.
+    by_path = {os.path.realpath(p): n for n, p in fw.files.items()}
+    for _, rel in project.lists():
+        if not os.path.isfile(os.path.join(up.root, rel)):
+            continue
+        lst_dir = os.path.dirname(os.path.join(up.root, rel))
+        out, seen = [], set()
+        for line in up.read(rel).splitlines():
+            e = line.strip()
+            name = None if not e or e.startswith("@") else \
+                by_path.get(os.path.realpath(os.path.join(lst_dir, e)))
+            if name in fw.lst:
+                line = "@" + os.path.relpath(fw.lst[name], lst_dir)
+                if line in seen:
+                    continue
+                seen.add(line)
+            out.append(line)
+        up.propose(rel, "".join(l + "\n" for l in out))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # file
 
-Files, directories, the dot command's own file, running a dot command from a NEX, data appended to a NEX or to a dot command (with a fast reader that streams it from the SD card), and drive mappings.
+Files, directories, the dot command's own file, running a dot command from a NEX, data appended to a NEX or to a dot command, fast reads of any file streamed from the SD card, and drive mappings.
 
 ```c
 #include "file/file.h"
@@ -10,7 +10,7 @@ Compile with `-I` set to this repo's `src/` folder.
 
 File and directory calls go through z88dk's `esx_f_*` functions. On an error those set `errno` to the esxDOS error code (`ESX_E*` in `arch/zxn/esxdos.h`). z88dk links its library in main memory unless the program moves it.
 
-`sp_drive_map` is assembler in `SECTION code_user` and must be linked below 0xC000 (see its section). `sp_nex_map_load` and `sp_dot_map_load` map MMU6, and `sp_nex_map_read`, `sp_nex_map_read_page`, `sp_dot_map_read` and `sp_dot_map_read_page` map MMU7; each puts the slot back ([Fast reads of the appended data](#fast-reads-of-the-appended-data)). A dot command that `sp_dot_run` starts can map any slot while it runs; NextZXOS puts them back. The other functions change no MMU slot.
+`sp_drive_map` is assembler in `SECTION code_user` and must be linked below 0xC000 (see its section). `sp_file_map_load`, `sp_nex_map_load` and `sp_dot_map_load` map MMU6, and `sp_file_map_read`, `sp_file_map_read_page`, `sp_nex_map_read`, `sp_nex_map_read_page`, `sp_dot_map_read` and `sp_dot_map_read_page` map MMU7; each puts the slot back ([Fast reads of the appended data](#fast-reads-of-the-appended-data)). A dot command that `sp_dot_run` starts can map any slot while it runs; NextZXOS puts them back. The other functions change no MMU slot.
 
 Results:
 
@@ -18,6 +18,9 @@ Results:
 |---|---|---|
 | `SP_FILE_EOF` | -1 | `sp_file_line_read`: the file was at its end |
 | `SP_FILE_READ_ERROR` | -2 | `sp_file_line_read`: a read failed |
+| `SP_FILE_MAP_FULL` | 0xF2 | `sp_file_map_load`: the file map does not fit in the pages given from the first entry on; run `.DEFRAG` on the file, or give more pages |
+| `SP_FILE_MAP_END` | 0xF3 | `sp_file_map_load`: the file map is shorter than the file. `sp_file_map_read`, `sp_file_map_read_page`: the bytes go past the end of the file, or no map is loaded |
+| `SP_FILE_MAP_TOKEN` | 0xF4 | `sp_file_map_read`, `sp_file_map_read_page`: the card sent a data token other than 0xFE |
 | `SP_NEX_NO_HANDLE` | 0xF0 | `sp_nex_data_open`: the loader gave the program no file handle |
 | `SP_NEX_NO_DATA` | 0xF1 | `sp_nex_data_open`: the NEX has no appended data |
 | `SP_NEX_MAP_FULL` | 0xF2 | `sp_nex_map_load`: the file map does not fit in the pages given; run `.DEFRAG` on the NEX |
@@ -30,6 +33,16 @@ Results:
 | `SP_DOT_MAP_TOKEN` | 0xF4 | `sp_dot_map_read`, `sp_dot_map_read_page`: the card sent a data token other than 0xFE |
 | `SP_DRIVE_NOT_MAPPED` | 0x0100 | `sp_drive_map`: no unit is mapped to the drive |
 | `SP_DRIVE_ERROR` | 0xFF00 | `sp_drive_map`: high byte of an error result; the low byte is the error code |
+
+## File lists
+
+These functions have a list of their own beside their source, with the function's name, for example `src/file/sp_nex_map_read.lst` ([tools.md](tools.md#file-lists)). One `@` line for the list brings everything the function calls, and puts what must link in main memory there. `sp.py lib add` writes that line.
+
+- Data appended to a NEX: `sp_nex_fd`, `sp_nex_data_open`, `sp_nex_data_seek`, `sp_nex_data_seek_fwd`, `sp_nex_data_seek_bwd`, `sp_nex_data_read`.
+- Fast reads of it: `sp_nex_map_state`, `sp_nex_map_load`, `sp_nex_map_read`, `sp_nex_map_read_page`.
+- Data appended to a dot command: `sp_dot_data_state`, `sp_dot_data_open`, `sp_dot_data_seek`, `sp_dot_data_seek_fwd`, `sp_dot_data_seek_bwd`, `sp_dot_data_read`.
+- Fast reads of it: `sp_dot_map_state`, `sp_dot_map_load`, `sp_dot_map_read`, `sp_dot_map_read_page`.
+- Fast reads of any file: `sp_file_map_load`, `sp_file_map_read`, `sp_file_map_read_page`.
 
 ## A NEX's own folder
 
@@ -279,7 +292,7 @@ Reads up to `size` bytes from the NEX file's position into `buf`, and moves the 
 
 ## Fast reads of the appended data
 
-`sp_nex_map_load`, `sp_nex_map_read` and `sp_nex_map_read_page` read the data appended to a NEX straight from the SD card. NEX only.
+`sp_nex_map_load`, `sp_nex_map_read` and `sp_nex_map_read_page` read the data appended to a NEX straight from the SD card. NEX only. They are the functions of [Fast reads of any file](#fast-reads-of-any-file) on the NEX's own file, with the map in the `sp_nex_map` state ([sp_nex_map_state](#sp_nex_map_state)) and every `pos` counted from `sp_nex_base`.
 
 Why they are faster than `sp_nex_data_seek` and `sp_nex_data_read`: after any seek, even one of 0 bytes, the next read finds the position again from the start of the file, so the first read after a seek takes longer the further into the file the position is. These functions do not seek. At start, `sp_nex_map_load` reads the file's map of card addresses into RAM. Each read then looks up the card address of its first byte in that map and streams the bytes from the card, so a read takes the same time anywhere in the file.
 
@@ -315,8 +328,8 @@ Rules for the caller:
 
 - Call `sp_nex_data_open` first. It sets `sp_nex_base`, which the reads add to `pos`.
 - Link `sp_nex_map_state.c` in main memory.
-- Link `sp_nex_map_load.c` in main memory: it maps the file map's pages at 0xC000 (MMU6).
-- Link `sp_nex_map_read.c` and `sp_nex_map_read_page.c` below 0xE000, in main memory or in a CODE page. They map MMU7, so they must not be in a CODE bank.
+- Link `sp_nex_map_load.c` and `sp_file_map_load.c` in main memory: the load maps the file map's pages at 0xC000 (MMU6).
+- Link `sp_nex_map_read.c`, `sp_nex_map_read_page.c`, `sp_file_map_read.c` and `sp_file_map_read_page.c` below 0xE000, in main memory or in a CODE page. They map MMU7, so they must not be in a CODE bank. `sp.py lib add` puts each `sp_file_map` file with the `sp_nex_map` function that calls it.
 - The `pages` array given to `sp_nex_map_load` must stay in place and unchanged, in main memory, while the reads are used.
 - The stack must be below 0xE000. For `sp_nex_map_load` it must also be at 0x4000 or above, because the file map read writes a 6-byte buffer on it. A NEX has its stack in main memory, which meets both.
 - `sp_nex_map_load` moves the NEX file's position. Call `sp_nex_data_seek` before a later `sp_nex_data_read`. The reads do not move it.
@@ -332,6 +345,8 @@ extern uint32_t sp_nex_map_size;
 ```
 
 The state of the `sp_nex_map` functions, in `sp_nex_map_state.c`, set by `sp_nex_map_load`. `sp_nex_map_pages` is the `pages` array the program gave. `sp_nex_map_n` is the number of entries in the file map, 0 before a load and after a failed one. `sp_nex_map_flags` is the card flags. `sp_nex_map_size` is the size of the NEX file in bytes.
+
+`sp_nex_map_state.c` lays the fields out in this order, with no padding, as the first fields of an `sp_file_map_t` ([The sp_file_map_t structure](#the-sp_file_map_t-structure)); the `sp_nex_map` functions pass that to the `sp_file_map` functions.
 
 Link it in main memory. It holds no code.
 
@@ -349,7 +364,7 @@ Link it in main memory. It holds no code.
 uint8_t sp_nex_map_load(const uint8_t *pages, uint8_t n);
 ```
 
-Reads the NEX file's map of card addresses into the physical 8K pages `pages`, for `sp_nex_map_read` and `sp_nex_map_read_page`. Call `sp_nex_data_open` first. Link in main memory.
+Reads the NEX file's map of card addresses into the physical 8K pages `pages`, for `sp_nex_map_read` and `sp_nex_map_read_page`, with `sp_file_map_load` on the `sp_nex_map` state from entry 0. Call `sp_nex_data_open` first. Link in main memory.
 
 **Arguments**
 - `pages`: `n` physical 8K pages from the NEX's own page plan, outside the 16K banks that the NEX loads ([mem.md](mem.md#ram-in-a-nex)). Each holds `SP_NEX_MAP_PER_PAGE` (1024) entries. A NEX in one piece needs one entry for each 32 MB or less; a fragmented one needs more. The array must stay in place and unchanged, in main memory, while the reads are used.
@@ -363,7 +378,7 @@ Progress: when `sp_nex_map_progress` is not 0, each DISK_FILEMAP call asks for a
 
 **Changes** The file position, and the pages. MMU6 during the call, put back; the caller's MMU6 while `sp_nex_map_progress` runs.
 
-**Calls** `sp_nex_fd`, `sp_nex_map_state`, and `sp_nex_map_progress` when it is set.
+**Calls** `sp_nex_fd`, `sp_nex_map_state`, `sp_file_map_load`. It calls `sp_nex_map_progress` when it is set.
 
 **Since** `0.1.0`
 
@@ -373,7 +388,7 @@ Progress: when `sp_nex_map_progress` is not 0, each DISK_FILEMAP call asks for a
 uint8_t sp_nex_map_read(uint32_t pos, void *buf, uint16_t size);
 ```
 
-Reads `size` bytes from `pos` bytes after the start of the appended data into `buf`, streamed from the SD card. Call `sp_nex_map_load` first. Link below 0xE000, in main memory or in a CODE page.
+Reads `size` bytes from `pos` bytes after the start of the appended data into `buf`, streamed from the SD card: `sp_file_map_read` on the `sp_nex_map` state at `sp_nex_base + pos`. Call `sp_nex_map_load` first. Link below 0xE000, in main memory or in a CODE page.
 
 **Arguments**
 - `pos`: bytes after the start of the appended data. A `pos` with `sp_nex_base + pos` a multiple of 512 is the fastest.
@@ -384,7 +399,7 @@ Reads `size` bytes from `pos` bytes after the start of the appended data into `b
 
 **Changes** `buf`. MMU7 during the call, put back. Not the file position.
 
-**Calls** `sp_nex_fd`, `sp_nex_map_state`.
+**Calls** `sp_nex_fd`, `sp_nex_map_state`, `sp_file_map_read`.
 
 **Since** `0.1.0`
 
@@ -394,7 +409,7 @@ Reads `size` bytes from `pos` bytes after the start of the appended data into `b
 uint8_t sp_nex_map_read_page(uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
 ```
 
-Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos` into it at offset `off` with `sp_nex_map_read`, and puts the old MMU7 back. Link below 0xE000, in main memory or in a CODE page.
+Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos` into it at offset `off`, and puts the old MMU7 back: `sp_file_map_read_page` on the `sp_nex_map` state at `sp_nex_base + pos`. Link below 0xE000, in main memory or in a CODE page.
 
 **Arguments**
 - `pos`: as for `sp_nex_map_read`.
@@ -405,9 +420,133 @@ Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos`
 
 **Changes** The page. MMU7 during the call, put back. Not the file position.
 
-**Calls** `sp_nex_map_read`.
+**Calls** `sp_nex_fd`, `sp_nex_map_state`, `sp_file_map_read_page`.
 
 **Since** `0.1.0`
+
+## Fast reads of any file
+
+`sp_file_map_load`, `sp_file_map_read` and `sp_file_map_read_page` read any open file straight from the SD card, the same way as the fast reads of the appended data ([Fast reads of the appended data](#fast-reads-of-the-appended-data)). They work in a NEX and in a dot command. The `sp_nex_map` and `sp_dot_map` functions call them on the program's own file.
+
+Each file has its own map, an `sp_file_map_t` that the program owns, so many files can be mapped at the same time. The functions read bytes at a file offset, and nothing more: `pos` 0 is the first byte of the file.
+
+How the maps use RAM:
+
+- A map is a run of 8-byte entries in a set of physical 8K pages, `SP_FILE_MAP_PER_PAGE` (1024) entries to a page. A file in one piece needs one entry for each 32 MB or less; a fragmented file needs one entry or more for each piece.
+- Several maps can share one page set. Each map starts at its own entry, `first`, and the next map can start at `first + n` of the one before. Many small files in one piece fit in one page: 1024 of them.
+- In a NEX the pages come from the NEX's own page plan, outside the 16K banks it loads ([mem.md](mem.md#ram-in-a-nex)). In a dot command they come from `sp_page_alloc` ([mem.md](mem.md#sp_page_alloc)).
+
+What a program does with each result of `sp_file_map_load`:
+
+- 0: the reads work.
+- `SP_FILE_MAP_FULL`: the file is in too many pieces for the entries from `first` to the end of the pages. Tell the user to run `.DEFRAG` on that file, for example `.DEFRAG maps.dat`, or give the map more pages.
+- `SP_FILE_MAP_END`, or an esxDOS error code: NextZXOS cannot map the file, for example because it is not on an SD card. Stop, or read the file with `esx_f_read`. The functions never fall back to `esx_f_read` themselves.
+
+Rules for the caller:
+
+- Link `sp_file_map_load.c` in main memory: it maps the map's pages at 0xC000 (MMU6).
+- Link `sp_file_map_read.c` and `sp_file_map_read_page.c` below 0xE000, in main memory or in a CODE page. They map MMU7, so they must not be in a CODE bank.
+- The `sp_file_map_t` and the `pages` array must be below 0xC000, in main memory, and stay in place and unchanged while the reads are used.
+- The stack must be below 0xE000. For `sp_file_map_load` it must also be at 0x4000 or above, because the file map read writes a 6-byte buffer on it.
+- `sp_file_map_load` moves the file position. Seek before a later `esx_f_read` of the same file. The reads do not move it.
+- A program that writes to the file, or changes its size, loads the map again before it reads.
+- While a read streams, no other file call may be made. The rules on interrupts, the Multiface and buffers are those of [Fast reads of the appended data](#fast-reads-of-the-appended-data).
+
+## The sp_file_map_t structure
+
+```c
+typedef struct sp_file_map {
+    const uint8_t *pages;
+    uint16_t n;
+    uint8_t flags;
+    uint32_t size;
+    void (*progress)(uint32_t done, uint32_t total);
+    uint16_t first;
+} sp_file_map_t;
+```
+
+One file's map. The program owns it, below 0xC000. `sp_file_map_load` sets every field except `progress`.
+
+- `pages`: the page set that holds the map, as given to `sp_file_map_load`.
+- `n`: the number of entries in the map. 0 before a load and after a failed one, and the reads then return `SP_FILE_MAP_END`.
+- `flags`: the card flags from DISK_FILEMAP. Bit 0 is the card, 0 or 1. Bit 1 is 0 when card addresses count bytes, 1 when they count 512-byte blocks.
+- `size`: the size of the file in bytes.
+- `progress`: 0, or a function that `sp_file_map_load` calls after each DISK_FILEMAP call. The program sets it before the load. A map in a local variable needs it set too: it is not cleared for you.
+- `first`: the map's first entry in the page set.
+
+The fields up to `progress` have the order and types of the state of the `sp_nex_map` and `sp_dot_map` functions ([sp_nex_map_state](#sp_nex_map_state), [sp_dot_map_state](#sp_dot_map_state)).
+
+**Since** `0.2.0`
+
+## sp_file_map_load
+
+```c
+uint8_t sp_file_map_load(sp_file_map_t *map, uint8_t handle, const uint8_t *pages, uint8_t n, uint16_t first);
+```
+
+Reads the map of card addresses of the open file `handle` with the NextZXOS call DISK_FILEMAP into entries `first` on of the physical 8K pages `pages`, for `sp_file_map_read` and `sp_file_map_read_page`. Link in main memory.
+
+**Arguments**
+- `map`: the map to load. Set `map->progress` first.
+- `handle`: an open file, from `esx_f_open`. Not checked: a handle that is not open gives an esxDOS error code.
+- `pages`: `n` physical 8K pages, from the NEX's own page plan or from `sp_page_alloc` in a dot command. The array must stay in place and unchanged, in main memory, while the reads are used.
+- `n`: 1 to 63. Not checked.
+- `first`: the map's first entry in the page set, 0 for a map of its own. To share the pages with a map loaded before, use that map's `first + n`.
+
+Progress: when `map->progress` is not 0, each DISK_FILEMAP call asks for at most `SP_FILE_MAP_STEP` entries, and after each call the function calls `map->progress(done, total)`: `done` is the file sectors that the map covers so far, `total` the file's size in sectors. It runs with the caller's MMU6, so it can be in the CODE page that called `sp_file_map_load`, and it must not change MMU6.
+
+**Returns** 0 on success; `SP_FILE_MAP_FULL` when the map has more entries than the pages hold from `first` on; `SP_FILE_MAP_END` when the map is shorter than the file; or the esxDOS error code of a call that failed. After an error no map is loaded, and the reads return `SP_FILE_MAP_END`. [Fast reads of any file](#fast-reads-of-any-file) says what to do with each result.
+
+**Links in** main memory.
+
+**Changes** The file position, the pages from entry `first` on, and `map`. MMU6 during the call, put back; the caller's MMU6 while `map->progress` runs.
+
+**Calls** none. It calls `map->progress` when it is set.
+
+**Since** `0.2.0`
+
+## sp_file_map_read
+
+```c
+uint8_t sp_file_map_read(const sp_file_map_t *map, uint32_t pos, void *buf, uint16_t size);
+```
+
+Reads `size` bytes from the file offset `pos` into `buf`, streamed from the SD card through `map`. Call `sp_file_map_load` first. Link below 0xE000, in main memory or in a CODE page.
+
+**Arguments**
+- `map`: a map that `sp_file_map_load` loaded.
+- `pos`: the file offset of the first byte. A `pos` that is a multiple of 512 is the fastest.
+- `buf`: room for `size` bytes, at any mapped address.
+- `size`: bytes to read. With 0, nothing is read.
+
+**Returns** 0 on success; `SP_FILE_MAP_END` when the bytes go past the end of the file or no map is loaded, and then nothing is read; `SP_FILE_MAP_TOKEN` when the card sent a data token other than 0xFE; or the esxDOS error code of a stream start or end that failed. After `SP_FILE_MAP_TOKEN` or an esxDOS error, `buf` holds some of the bytes.
+
+**Changes** `buf`. MMU7 during the call, put back. Not the file position.
+
+**Calls** none.
+
+**Since** `0.2.0`
+
+## sp_file_map_read_page
+
+```c
+uint8_t sp_file_map_read_page(const sp_file_map_t *map, uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
+```
+
+Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from the file offset `pos` into it at offset `off` with `sp_file_map_read`, and puts the old MMU7 back. Link below 0xE000, in main memory or in a CODE page.
+
+**Arguments**
+- `map`, `pos`: as for `sp_file_map_read`.
+- `page`: a physical 8K page. Not translated through `_z_page_table` in a dot command.
+- `off`, `size`: `off` + `size` must be 8192 or less. Not checked.
+
+**Returns** what `sp_file_map_read` returns.
+
+**Changes** The page. MMU7 during the call, put back. Not the file position.
+
+**Calls** `sp_file_map_read`.
+
+**Since** `0.2.0`
 
 ## Data appended to a dot command
 
@@ -553,6 +692,8 @@ extern void (*sp_dot_map_progress)(uint32_t done, uint32_t total);
 
 The state of the `sp_dot_map` functions, in `sp_dot_map_state.c`, set by `sp_dot_map_load`, as `sp_nex_map_state` is for the `sp_nex_map` functions. `sp_dot_map_size` is the size of the dot command's file in bytes. `sp_dot_map_progress` is 0 until the program sets it.
 
+`sp_dot_map_state.c` lays the fields out in this order, with no padding, as the first fields of an `sp_file_map_t` ([The sp_file_map_t structure](#the-sp_file_map_t-structure)); the `sp_dot_map` functions pass that to the `sp_file_map` functions.
+
 Link it in main memory. It holds no code.
 
 **Links in** main memory.
@@ -569,7 +710,7 @@ Link it in main memory. It holds no code.
 uint8_t sp_dot_map_load(const uint8_t *pages, uint8_t n);
 ```
 
-Reads the map of card addresses of the dot command's own file into the physical 8K pages `pages`, for `sp_dot_map_read` and `sp_dot_map_read_page`. Call `sp_dot_data_open` first. Link in main memory. See `sp_nex_map_load`; progress works the same, through `sp_dot_map_progress` and `SP_DOT_MAP_STEP`.
+Reads the map of card addresses of the dot command's own file into the physical 8K pages `pages`, for `sp_dot_map_read` and `sp_dot_map_read_page`, with `sp_file_map_load` on the `sp_dot_map` state from entry 0. Call `sp_dot_data_open` first. Link in main memory. See `sp_nex_map_load`; progress works the same, through `sp_dot_map_progress` and `SP_DOT_MAP_STEP`.
 
 **Arguments**
 - `pages`: `n` physical 8K pages, for example from `sp_page_alloc`. Each holds `SP_DOT_MAP_PER_PAGE` (1024) entries. The array must stay in place and unchanged, in main memory, while the reads are used.
@@ -581,7 +722,7 @@ Reads the map of card addresses of the dot command's own file into the physical 
 
 **Changes** The file position, and the pages. MMU6 during the call, put back; the caller's MMU6 while `sp_dot_map_progress` runs.
 
-**Calls** `sp_dot_map_state`, and `sp_dot_map_progress` when it is set.
+**Calls** `sp_dot_map_state`, `sp_file_map_load`. It calls `sp_dot_map_progress` when it is set.
 
 **Since** `0.1.2`
 
@@ -591,7 +732,7 @@ Reads the map of card addresses of the dot command's own file into the physical 
 uint8_t sp_dot_map_read(uint32_t pos, void *buf, uint16_t size);
 ```
 
-Reads `size` bytes from `pos` bytes after the start of the appended data into `buf`, streamed from the SD card. Call `sp_dot_map_load` first. Link below 0xE000, in main memory or in a CODE page. See `sp_nex_map_read`.
+Reads `size` bytes from `pos` bytes after the start of the appended data into `buf`, streamed from the SD card: `sp_file_map_read` on the `sp_dot_map` state at `sp_dot_base + pos`. Call `sp_dot_map_load` first. Link below 0xE000, in main memory or in a CODE page. See `sp_nex_map_read`.
 
 **Arguments**
 - `pos`: bytes after the start of the appended data. A `pos` with `sp_dot_base + pos` a multiple of 512 is the fastest.
@@ -602,7 +743,7 @@ Reads `size` bytes from `pos` bytes after the start of the appended data into `b
 
 **Changes** `buf`. MMU7 during the call, put back. Not the file position.
 
-**Calls** `sp_dot_data_state`, `sp_dot_map_state`.
+**Calls** `sp_dot_data_state`, `sp_dot_map_state`, `sp_file_map_read`.
 
 **Since** `0.1.2`
 
@@ -612,7 +753,7 @@ Reads `size` bytes from `pos` bytes after the start of the appended data into `b
 uint8_t sp_dot_map_read_page(uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
 ```
 
-Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos` into it at offset `off` with `sp_dot_map_read`, and puts the old MMU7 back. Link below 0xE000, in main memory or in a CODE page.
+Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos` into it at offset `off`, and puts the old MMU7 back: `sp_file_map_read_page` on the `sp_dot_map` state at `sp_dot_base + pos`. Link below 0xE000, in main memory or in a CODE page.
 
 **Arguments**
 - `pos`: as for `sp_dot_map_read`.
@@ -623,7 +764,7 @@ Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos`
 
 **Changes** The page. MMU7 during the call, put back. Not the file position.
 
-**Calls** `sp_dot_map_read`.
+**Calls** `sp_dot_data_state`, `sp_dot_map_state`, `sp_file_map_read_page`.
 
 **Since** `0.1.2`
 

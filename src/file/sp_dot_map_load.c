@@ -5,10 +5,16 @@
 #include <stdint.h>
 #include <arch/zxn/esxdos.h>
 #include "file/file.h"
-#include "file/appended/dot.h"
-#include "file/appended/map_load.h"
+
+/* sp_dot_map_state.c lays the state out as an sp_file_map_t. */
+#define MAP ((sp_file_map_t *)&sp_dot_map_pages)
 
 uint8_t sp_dot_map_load(const uint8_t *pages, uint8_t n)
 {
-    return appended_map_load(esx_m_gethandle(), pages, n);
+    uint8_t fd = esx_m_gethandle();
+
+    sp_dot_map_n = 0;
+    if (!fd)
+        return SP_DOT_NO_HANDLE;
+    return sp_file_map_load(MAP, fd, pages, n, 0);
 }

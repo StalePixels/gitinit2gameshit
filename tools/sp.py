@@ -113,6 +113,34 @@ def append_lst(path, entries):
     write_file(path, "".join(l + "\n" for l in lines))
 
 
+def lst_expand(path, files=None, lists=None):
+    """Read a .lst as the Makefile does: the files it names, with each line
+    @other.lst followed (its path is relative to the list that names it).
+    Returns (files, lists): the files as absolute paths, each once, in order,
+    and every list reached, the list itself first."""
+    files = [] if files is None else files
+    lists = [] if lists is None else lists
+    path = os.path.normpath(os.path.abspath(path))
+    if path in lists:
+        return files, lists
+    if not os.path.isfile(path):
+        raise SpError("the file list %s is missing" % path)
+    lists.append(path)
+    for e in lst_entries(path):
+        if e.startswith("@"):
+            lst_expand(os.path.join(os.path.dirname(path), e[1:]), files, lists)
+        else:
+            f = os.path.normpath(os.path.join(os.path.dirname(path), e))
+            if f not in files:
+                files.append(f)
+    return files, lists
+
+
+def entry_name(e):
+    """The library name a .lst line is for: the file name without @ and extension."""
+    return os.path.splitext(os.path.basename(e.lstrip("@")))[0]
+
+
 # ---------------------------------------------------------------------------
 # The framework: its source files and the facts in docs/*.md
 # ---------------------------------------------------------------------------
@@ -125,6 +153,7 @@ class Framework:
         if not os.path.isdir(src) or not os.path.isdir(docs):
             raise SpError("%s is not a framework checkout: it has no src/ and docs/ folders" % self.root)
         self.files = {}      # function name -> absolute path of its .c or .asm file
+        self.lst = {}        # function name -> absolute path of its .lst, for the functions that have one
         for folder in sorted(os.listdir(src)):
             d = os.path.join(src, folder)
             if not os.path.isdir(d):
@@ -133,6 +162,8 @@ class Framework:
                 stem, ext = os.path.splitext(name)
                 if stem.startswith("sp_") and ext in (".c", ".asm"):
                     self.files[stem] = os.path.join(d, name)
+                elif stem.startswith("sp_") and ext == ".lst" and not stem.endswith("_main"):
+                    self.lst[stem] = os.path.join(d, name)
         self.calls = {}      # function name -> list of library functions it calls
         self.calls_dotn = {} # function name -> what it calls in a dot command, when that differs
         self.main_only = set()  # functions whose doc section says "**Links in** main memory"
@@ -389,7 +420,16 @@ class Project:
         return " ".join(out)
 
     def save(self):
+        write_file(os.path.join(self.root, BANKS_MK), self.banks_mk_text())
+
+    def banks_mk_text(self):
+        """The text of banks.mk for the project as it is now."""
         out = [BANKS_MK_HEADER, "\n"]
+        out.append("# The bank rules use the file list code of the Makefile that sp.py new writes.\n")
+        out.append("ifndef sp_lst_srcs\n")
+        out.append("$(error banks.mk needs the Makefile of framework %s or later. "
+                   "Run tools/sp_upgrade.py of the framework in this folder)\n" % MAKEFILE_TEMPLATE)
+        out.append("endif\n\n")
         out.append("SP_TYPE := %s\n" % self.type)
         out.append("SP_LIB := %s\n" % self.lib)
         if self.core:
@@ -419,33 +459,34 @@ class Project:
                     files.append(a["file"])
             out.append("SP_ASSETS_%s := %s\n" % (lname, " ".join(files)))
         out.append("\n")
-        out.append("# A bank is compiled only when its .lst names at least one file.\n")
-        out.append("SP_BANK_OBJS :=\n")
+        out.append("# A bank is compiled only when its list has a file that main memory does not.\n")
+        out.append("# SP_SRCS_NAME is set in the Makefile, after it includes banks.mk.\n")
+        out.append("SP_BANK_OBJS =\n")
         for n, num in self.banks:
             lst = self.bank_lst(n)
             obj = "$(TMP_DIR)/bank_%s.o" % n
             out.append("\n# Bank %s: 16K bank %d, at 0xC000 when mapped.\n" % (n, num))
-            out.append("SP_BANK_OBJS += $(if $(strip $(shell cat %s)),%s)\n" % (lst, obj))
+            out.append("SP_BANK_OBJS += $(if $(strip $(SP_SRCS_%s)),%s)\n" % (n, obj))
             out.append("%s: $(call sp_lst_files,%s) $(SP_ASSETS_%s) $(DEPS) | dirs\n" % (obj, lst, n))
             out.append("\t$(SAY) \"  CC    bank %s (%s)\"\n" % (n, lst))
             out.append("\t$(Q)$(CC) $(CFLAGS) -c \\\n")
             out.append("\t\t--codesegBANK_%d --constsegBANK_%d \\\n" % (num, num))
             out.append("\t\t--datasegBANK_%d --bsssegBANK_%d \\\n" % (num, num))
-            out.append("\t\t@%s -o$@\n" % lst)
+            out.append("\t\t$(SP_SRCS_%s) -o$@\n" % n)
         for n, p in self.pages:
             lst = self.bank_lst(n)
             obj = "$(TMP_DIR)/page_%s.o" % n
             sec = self.section(n)
             out.append("\n# Page %s: 8K page %d (%s half of 16K bank %d), at 0xC000 to 0xDFFF when mapped.\n"
                        % (n, p, "second" if p & 1 else "first", p >> 1))
-            out.append("SP_BANK_OBJS += $(if $(strip $(shell cat %s)),%s)\n" % (lst, obj))
+            out.append("SP_BANK_OBJS += $(if $(strip $(SP_SRCS_%s)),%s)\n" % (n, obj))
             out.append("%s: $(call sp_lst_files,%s) $(SP_ASSETS_%s) $(DEPS) | dirs\n" % (obj, lst, n))
             out.append("\t$(SAY) \"  CC    page %s (%s)\"\n" % (n, lst))
             out.append("\t$(Q)$(CC) $(CFLAGS) -c \\\n")
             out.append("\t\t--codeseg%s --constseg%s \\\n" % (sec, sec))
             out.append("\t\t--dataseg%s --bssseg%s \\\n" % (sec, sec))
-            out.append("\t\t@%s -o$@\n" % lst)
-        write_file(os.path.join(self.root, BANKS_MK), "".join(out))
+            out.append("\t\t$(SP_SRCS_%s) -o$@\n" % n)
+        return "".join(out)
 
     def list_path(self, lname):
         return dict(self.lists())[lname]
@@ -474,16 +515,57 @@ class Project:
     def all_assets(self):
         return [(lname, a) for lname, _ in self.lists() for a in self.assets(lname)]
 
-    def placed(self, fw):
-        """Library function name -> list name, for every library file in any list."""
-        where = {}
+    def sources(self, extra=None):
+        """List name -> the files it compiles, as absolute paths, by the
+        Makefile's rule: main memory has src/main.lst and every *_main.lst that
+        any list reaches; a bank or page has the files of its list that main
+        memory does not have. extra: list name -> lines to count as added to
+        that list."""
+        expanded, reached = {}, []
         for lname, lst in self.lists():
             path = os.path.join(self.root, lst)
             if not os.path.isfile(path):
                 raise SpError("%s is missing. banks.mk lists it; make it again (an empty file is enough)" % lst)
-            for e in lst_entries(path):
-                stem = os.path.splitext(os.path.basename(e))[0]
-                if stem in fw.files:
+            files, lists = lst_expand(path)
+            for e in (extra or {}).get(lname, []):
+                if e.startswith("@"):
+                    lst_expand(os.path.join(os.path.dirname(path), e[1:]), files, lists)
+                else:
+                    f = os.path.normpath(os.path.join(os.path.dirname(path), e))
+                    if f not in files:
+                        files.append(f)
+            expanded[lname] = files
+            reached += [l for l in lists if l not in reached]
+        main = list(expanded["main"])
+        for l in reached:
+            if l.endswith("_main.lst"):
+                main += [f for f in lst_expand(l)[0] if f not in main]
+        out = {"main": main}
+        for lname, files in expanded.items():
+            if lname != "main":
+                out[lname] = [f for f in files if f not in main]
+        return out
+
+    def duplicate(self, sources):
+        """(file, list, list) for the first file that two banks or pages both
+        compile, or None."""
+        names = [n for n, _ in self.lists() if n != "main"]
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                for f in sources[a]:
+                    if f in sources[b]:
+                        return f, a, b
+        return None
+
+    def placed(self, fw):
+        """Library function name -> list name, for every library file that a
+        list compiles, directly or through @ lines."""
+        by_path = {os.path.realpath(p): n for n, p in fw.files.items()}
+        where = {}
+        for lname, files in self.sources().items():
+            for f in files:
+                stem = by_path.get(os.path.realpath(f))
+                if stem:
                     where.setdefault(stem, lname)
         return where
 
@@ -557,7 +639,7 @@ def page_number_problem(build_type, p):
 
 # The framework version that last changed the Makefile template. When the
 # template changes, keep the old one in sp_upgrade.py first (docs/tools.md).
-MAKEFILE_TEMPLATE = "0.1.1"
+MAKEFILE_TEMPLATE = "0.2.0"
 
 MAKEFILE_COMMON = r"""# Makefile for {name}. This file is yours to edit; sp.py never changes it.
 # sp.py keeps banks.mk: the framework's path and the banks with their build rules.
@@ -576,9 +658,27 @@ endif
 OUT_DIR := $(BUILD_DIR)/$(BUILD_TYPE)
 TMP_DIR := $(OUT_DIR)/tmp
 
-# A file list and every file it names. Paths in a .lst are relative to the .lst.
+# File lists. A .lst names one file per line, with its path relative to the
+# .lst. A line @other.lst takes in another list, with its path relative to the
+# list that names it. The framework has a list for each library function: its
+# file and the lists of everything it calls. A list called NAME_main.lst holds
+# code that must link in main memory: main memory takes every one that any
+# list reaches. A bank or page leaves out every file that main memory has, and
+# calls the copy in main memory.
 # Defined before banks.mk: make expands a rule's prerequisites when it reads the rule.
-sp_lst_files = $(1) $(addprefix $(dir $(1)),$(shell cat $(1)))
+#   sp_lst_read:   the lines of a list, read once; make stops when it is missing.
+#   sp_lst_expand: the files of a list and of the lists it takes in, as absolute paths.
+#   sp_lst_lists:  a list and every list it takes in, as absolute paths.
+#   sp_lst_srcs:   the files of a list, each once, relative to the project when inside it.
+#   sp_lst_files:  what a list's object depends on: its lists and its files.
+sp_lst_cat = $(if $(wildcard $(1)),$(shell cat $(1)),$(error the file list $(1) is missing))
+sp_lst_read = $(if $(filter undefined,$(origin sp_lst_cache_$(abspath $(1)))),$(eval sp_lst_cache_$(abspath $(1)) := $(call sp_lst_cat,$(1))))$(sp_lst_cache_$(abspath $(1)))
+sp_lst_expand = $(foreach l,$(call sp_lst_read,$(1)),$(if $(filter @%,$(l)),$(call sp_lst_expand,$(dir $(1))$(patsubst @%,%,$(l))),$(abspath $(dir $(1))$(l))))
+sp_lst_lists = $(abspath $(1)) $(foreach l,$(call sp_lst_read,$(1)),$(if $(filter @%,$(l)),$(call sp_lst_lists,$(dir $(1))$(patsubst @%,%,$(l)))))
+sp_uniq = $(if $(1),$(firstword $(1)) $(call sp_uniq,$(filter-out $(firstword $(1)),$(1))))
+sp_rel = $(patsubst $(CURDIR)/%,%,$(1))
+sp_lst_srcs = $(call sp_rel,$(call sp_uniq,$(call sp_lst_expand,$(1))))
+sp_lst_files = $(call sp_rel,$(call sp_lst_lists,$(1))) $(call sp_lst_srcs,$(1))
 
 # A change to a header (the project's or the framework's), the pragmas or the build
 # files compiles everything again. SP_LIB is set in banks.mk, so DEPS uses =, not :=.
@@ -587,6 +687,18 @@ DEPS = $(wildcard src/*.h src/*/*.h $(SP_LIB)/src/*/*.h) zpragma.inc banks.mk Ma
 # banks.mk has rules of its own, so name the default target first.
 .DEFAULT_GOAL := all
 include banks.mk
+
+# The files that each list compiles: SP_SRCS_main, and SP_SRCS_NAME for each
+# bank and page. Main memory has src/main.lst and every *_main.lst that any
+# list reaches. A file can be in one bank or page only: in two, the link finds
+# it twice, and code in a bank cannot call into another bank.
+SP_LIST_NAMES := main $(SP_BANK_NAMES) $(SP_PAGE_NAMES)
+sp_lst_of = $(if $(filter main,$(1)),src/main.lst,src/$(1)/$(1).lst)
+SP_MAIN_LISTS := $(filter %_main.lst,$(call sp_uniq,$(foreach n,$(SP_LIST_NAMES),$(call sp_lst_lists,$(call sp_lst_of,$(n))))))
+SP_SRCS_main := $(call sp_rel,$(call sp_uniq,$(call sp_lst_expand,src/main.lst) $(foreach m,$(SP_MAIN_LISTS),$(call sp_lst_expand,$(m)))))
+$(foreach n,$(SP_BANK_NAMES) $(SP_PAGE_NAMES),$(eval SP_SRCS_$(n) := $(filter-out $(SP_SRCS_main),$(call sp_lst_srcs,$(call sp_lst_of,$(n))))))
+sp_dup = $(firstword $(filter $(SP_SRCS_$(1)),$(SP_SRCS_$(2))))
+$(foreach a,$(SP_BANK_NAMES) $(SP_PAGE_NAMES),$(foreach b,$(SP_BANK_NAMES) $(SP_PAGE_NAMES),$(if $(filter-out $(a),$(b)),$(if $(call sp_dup,$(a),$(b)),$(error $(call sp_dup,$(a),$(b)) is in two lists, $(call sp_lst_of,$(a)) and $(call sp_lst_of,$(b)), directly or through their @ lines. Code in one bank or page cannot call into another. Put the function that brings it in main memory, or put both functions in the same bank or page)))))
 
 # z88dk runs in its Docker image. The project, and the framework when it is
 # outside the project, are mounted at the same paths as on the host.
@@ -621,9 +733,9 @@ release:
 dirs:
 	$(Q)mkdir -p $(TMP_DIR)
 
-$(TMP_DIR)/main.o: $(call sp_lst_files,src/main.lst) $(SP_ASSETS_main) $(DEPS) | dirs
+$(TMP_DIR)/main.o: $(call sp_lst_files,src/main.lst) $(call sp_rel,$(SP_MAIN_LISTS)) $(SP_SRCS_main) $(SP_ASSETS_main) $(DEPS) | dirs
 	$(SAY) "  CC    main memory (src/main.lst)"
-	$(Q)$(CC) $(CFLAGS) -c @src/main.lst -o$@
+	$(Q)$(CC) $(CFLAGS) -c $(SP_SRCS_main) -o$@
 
 """
 
@@ -755,6 +867,8 @@ the framework at `{lib}` (the `sp_` functions).
 - `banks.mk` belongs to `sp.py`. Do not edit it; run `sp.py` to change it.
 - `src/main.lst` lists the files compiled into main memory. Each bank has
   `src/<bank>/<bank>.lst`. Paths in a `.lst` are relative to the `.lst`.
+  A line `@path.lst` takes in another list; `sp.py lib add` writes one for a
+  library function with a list of its own (the framework's docs/tools.md).
 - `make` builds `build/debug/{output}`. `make release` builds `build/release/{output}`,
   with zsdcc's slower, deeper register allocator search. Each type builds only
   what changed in its own folder: change type without `make clean`.
@@ -1033,9 +1147,54 @@ def resolve_list(project, bank):
     raise SpError("no bank %s in this project. Lists: %s. Make a bank with: sp.py bank add NAME NUMBER" % (bank, names))
 
 
+def duplicate_text(project, dup):
+    f, a, b = dup
+    return ("%s is in two lists, %s and %s, directly or through their @ lines. Code in one bank or page "
+            "cannot call into another. Put the function that brings it in main memory, or put both "
+            "functions in the same bank or page" % (f, project.list_path(a), project.list_path(b)))
+
+
+def add_library_list(project, fw, function, target, lst, out, quiet_warnings=False):
+    """lib add for a function with a list of its own: one @ line, in main
+    memory when the function must link there."""
+    reason = fw.main_reason(function)
+    dest_name, dest = ("main", MAIN_LST) if reason else (target, lst)
+    line = "@" + project.entry_for(dest, fw.lst[function])
+    for lname, l in project.lists():
+        path = os.path.join(project.root, l)
+        if any(e.startswith("@") and entry_name(e) == function for e in lst_entries(path)):
+            if lname == dest_name:
+                out.append("%s is already in %s" % (function, dest))
+                return
+            raise SpError("%s is already in %s. Its line can be in only one list. Nothing was changed."
+                          % (function, l))
+    before = project.placed(fw)
+    old_dup = project.duplicate(project.sources())
+    dup = project.duplicate(project.sources({dest_name: [line]}))
+    if dup and dup != old_dup:
+        raise SpError(duplicate_text(project, dup) + ". Nothing was changed.")
+    append_lst(os.path.join(project.root, dest), [line])
+    out.append("Added %s to %s (%s)" % (function, dest, line))
+    if reason and target != "main":
+        out.append("%s %s: added to %s, not %s" % (function, reason, MAIN_LST, lst))
+    after = project.placed(fw)
+    brought = ["%s (%s)" % (n, after[n]) for n in sorted(after) if n != function and n not in before]
+    if brought:
+        out.append("With it, through its list: %s" % ", ".join(brought))
+    if not quiet_warnings:
+        for note in fw.placement_notes(function):
+            out.append("warning: %s: %s" % (function, note))
+        d = fw.doc_of.get(function)
+        if d and any(l.startswith("Rules for the caller") for l in fw.doc_lines[d]):
+            out.append("note: read \"Rules for the caller\" in docs/%s before you choose where these files go" % d)
+
+
 def add_library(project, fw, function, bank, out, quiet_warnings=False):
     fw.require(function)
     target, lst = resolve_list(project, bank)
+    if function in fw.lst:
+        add_library_list(project, fw, function, target, lst, out, quiet_warnings)
+        return
     needed = fw.closure(function, project.type)
     placed = project.placed(fw)
 
@@ -1108,7 +1267,7 @@ def cmd_lib_remove(args, out):
     target, lst = resolve_list(project, args.bank)
     path = os.path.join(project.root, lst)
     lines = lst_entries(path)
-    keep = [l for l in lines if os.path.splitext(os.path.basename(l))[0] != args.function]
+    keep = [l for l in lines if entry_name(l) != args.function]
     if len(keep) == len(lines):
         where = project.placed(fw).get(args.function)
         hint = (" It is in %s." % where) if where else ""
@@ -1833,6 +1992,7 @@ def cmd_audit(args, out):
     include_dirs = [os.path.join(project.root, "src"), os.path.join(project.lib_abs(), "src")]
     macro_cache = {}
     done = set()                # lists already audited, with the first map that links them
+    sources = project.sources()  # the files each list compiles, with @ lines followed
     for map_path in maps:
         where = read_map(map_path)
         linked = set(where.values())
@@ -1843,11 +2003,7 @@ def cmd_audit(args, out):
             if caller != "main" and caller not in linked:
                 continue        # a bank that this map does not link, such as a debug-only bank
             done.add(lname)
-            lst = os.path.join(project.root, lst_rel)
-            if not os.path.isfile(lst):
-                continue
-            for e in lst_entries(lst):
-                path = os.path.normpath(os.path.join(os.path.dirname(lst), e))
+            for path in sources[lname]:
                 if not path.endswith(".c") or not os.path.isfile(path):
                     continue
                 files += 1

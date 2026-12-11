@@ -23,6 +23,12 @@
  * own file (dot commands only: a NEX build stops with #error). See "Data
  * appended to a dot command" in file.md.
  *
+ * sp_file_map_load, sp_file_map_read and sp_file_map_read_page read any
+ * open file straight from the SD card the same way, through a map that the
+ * caller keeps; several files can be mapped at once, in one set of pages
+ * (NEX and dot commands). They map MMU6 (the load) and MMU7 (the reads),
+ * and put the slot back. See "Fast reads of any file" in file.md.
+ *
  * sp_dot_run runs a dot command from a NEX (NEX only: a -Ddotn build stops
  * with #error).
  *
@@ -146,6 +152,110 @@ uint16_t sp_dot_run(char *cmdline);
  */
 uint16_t sp_drive_map(uint8_t drive, void *buf) __preserves_regs(iyl,iyh) __z88dk_callee;
 
+/*
+ * Fast reads of any open file, straight from the SD card, through the
+ * file's map of card addresses. The sp_nex_map and sp_dot_map functions
+ * call them on the program's own file. See "Fast reads of any file" in
+ * file.md.
+ */
+
+/* sp_file_map_load, sp_file_map_read and sp_file_map_read_page results
+ * other than 0 and the esxDOS error codes. The values are the same as the
+ * SP_NEX_MAP_ and SP_DOT_MAP_ results. */
+#define SP_FILE_MAP_FULL     0xF2    /* the file map does not fit in the pages given: run .DEFRAG on the file */
+#define SP_FILE_MAP_END      0xF3    /* the bytes are past the end of the file, or no map is loaded */
+#define SP_FILE_MAP_TOKEN    0xF4    /* the card sent a bad data token */
+
+/* File map entries that one 8K page holds (8 bytes each). */
+#define SP_FILE_MAP_PER_PAGE 1024
+
+/* File map entries that sp_file_map_load asks DISK_FILEMAP for in one call
+ * when the map has a progress function. */
+#define SP_FILE_MAP_STEP     1
+
+/*
+ * sp_file_map_t: one file's map. The program owns it; it must be below
+ * 0xC000 and stay in place while the reads are used.
+ *   pages:    the page set that holds the map, as given to sp_file_map_load.
+ *   n:        the number of entries in the map; 0 before a load and after
+ *             a failed one.
+ *   flags:    the card flags from DISK_FILEMAP. Bit 0: card 0 or 1. Bit 1:
+ *             0 when card addresses count bytes, 1 when they count 512-byte
+ *             blocks.
+ *   size:     the size of the file in bytes.
+ *   progress: 0, or a function that sp_file_map_load calls after each
+ *             DISK_FILEMAP call with the file sectors the map covers so far
+ *             and the file's size in sectors. It runs with the caller's
+ *             MMU6. The program sets it before the load.
+ *   first:    the map's first entry in the page set.
+ * The fields up to progress have the order and types of the sp_nex_map and
+ * sp_dot_map state below, with no padding.
+ */
+typedef struct sp_file_map {
+    const uint8_t *pages;
+    uint16_t n;
+    uint8_t flags;
+    uint32_t size;
+    void (*progress)(uint32_t done, uint32_t total);
+    uint16_t first;
+} sp_file_map_t;
+
+/*
+ * sp_file_map_load: read the map of card addresses of the open file handle
+ * with the NextZXOS call DISK_FILEMAP into entries first, first + 1, ... of
+ * the page set pages, for sp_file_map_read and sp_file_map_read_page. A
+ * file in one piece needs one entry for each 32 MB or less; a fragmented
+ * file needs more. The next map can share the page set from entry
+ * first + map->n.
+ *   map:    the map to load. Set map->progress first.
+ *   handle: an open file, from esx_f_open.
+ *   pages:  n physical 8K pages, each with SP_FILE_MAP_PER_PAGE entries: in
+ *           a NEX from its own page plan, in a dot command from
+ *           sp_page_alloc. The array must stay in place, unchanged, in main
+ *           memory while the reads are used.
+ *   n:      1 to 63. Not checked.
+ *   first:  the map's first entry in the page set.
+ * Returns 0; SP_FILE_MAP_FULL when the map needs more entries than the
+ * pages hold from first on (the file is in too many pieces: run .DEFRAG on
+ * it, or give more pages); SP_FILE_MAP_END when the map is shorter than the
+ * file; or the esxDOS error code of a failed call, for example when
+ * NextZXOS cannot map the file because it is not on an SD card (read it with
+ * esx_f_read, or stop). On an error, no map is loaded.
+ * Rules: link in main memory (it maps MMU6). The stack must be at 0x4000
+ * or above: DISK_FILEMAP writes a 6-byte buffer on it.
+ * Changes: the file position, and the pages. MMU6 during the call, put back;
+ * the caller's MMU6 while map->progress runs.
+ * Calls: map->progress when it is set.
+ */
+uint8_t sp_file_map_load(sp_file_map_t *map, uint8_t handle, const uint8_t *pages, uint8_t n, uint16_t first);
+
+/*
+ * sp_file_map_read: read size bytes from the file offset pos into buf,
+ * straight from the card with DISK_STRMSTART and DISK_STRMEND. A read that
+ * starts on a 512-byte boundary of the file is faster.
+ *   buf: any address that is mapped, 0x0000 to 0xFFFF.
+ * Returns 0; SP_FILE_MAP_END when the bytes go past the end of the file or
+ * no map is loaded; SP_FILE_MAP_TOKEN; or the esxDOS error code of a failed
+ * DISK_STRMSTART or DISK_STRMEND. After an error, buf holds some of the
+ * bytes.
+ * Rules: link below 0xE000, in main memory or a CODE page (it maps MMU7).
+ * An interrupt handler must not make a NextZXOS or esxDOS call while a read
+ * runs. Interrupts can stay on.
+ * Changes: buf. MMU7 during the call, put back. Not the file position.
+ * Calls: none.
+ */
+uint8_t sp_file_map_read(const sp_file_map_t *map, uint32_t pos, void *buf, uint16_t size);
+
+/*
+ * sp_file_map_read_page: sp_file_map_read into the physical 8K page page,
+ * at offset off. off + size must be 8192 or less.
+ * Returns what sp_file_map_read returns.
+ * Rules: as sp_file_map_read.
+ * Changes: the page. MMU7 during the call, put back.
+ * Calls: sp_file_map_read.
+ */
+uint8_t sp_file_map_read_page(const sp_file_map_t *map, uint32_t pos, uint8_t page, uint16_t off, uint16_t size);
+
 /* sp_nex_data_open results other than 0 (esxDOS error codes are the others) */
 #define SP_NEX_NO_HANDLE    0xF0    /* the loader gave no file handle */
 #define SP_NEX_NO_DATA      0xF1    /* the NEX has no appended data */
@@ -239,6 +349,9 @@ extern void (*sp_nex_map_progress)(uint32_t done, uint32_t total);
  *                     Bit 1: 0 when card addresses count bytes, 1 when they
  *                     count 512-byte blocks.
  *   sp_nex_map_size:  the size of the NEX file in bytes.
+ * sp_nex_map_state.c lays out sp_nex_map_pages, sp_nex_map_n,
+ * sp_nex_map_flags, sp_nex_map_size and sp_nex_map_progress, in that order,
+ * as an sp_file_map_t, for the sp_file_map functions.
  */
 extern const uint8_t *sp_nex_map_pages;
 extern uint16_t sp_nex_map_n;
@@ -334,6 +447,9 @@ uint8_t sp_dot_data_seek_bwd(uint32_t n);
 uint16_t sp_dot_data_read(void *buf, uint16_t size);
 
 /* The state of the sp_dot_map functions, in sp_dot_map_state.c. */
+/* sp_dot_map_state.c lays out sp_dot_map_pages, sp_dot_map_n,
+ * sp_dot_map_flags, sp_dot_map_size and sp_dot_map_progress, in that order,
+ * as an sp_file_map_t, as sp_nex_map_state.c does. */
 extern void (*sp_dot_map_progress)(uint32_t done, uint32_t total);
 extern const uint8_t *sp_dot_map_pages;
 extern uint16_t sp_dot_map_n;
