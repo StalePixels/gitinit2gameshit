@@ -1,6 +1,6 @@
 # mem
 
-Memory paging. These functions call code in a CODE bank or a CODE page mapped at 0xC000, open a data bank or a data page for a function in main memory, read and write single bytes and words in a bank, map 8K pages into the MMU slots, read back what a slot holds, and, in a dot command, allocate 8K RAM pages from NextZXOS.
+Memory paging. These functions call code in a CODE bank or a CODE page mapped at 0xC000, open a data bank or a data page for a function in main memory, read and write single bytes and words in a bank, map 8K pages into the MMU slots, read back what a slot holds, ask NextZXOS how many 8K RAM pages the Next has, and, in a dot command, allocate 8K RAM pages from NextZXOS.
 
 ```c
 #include "mem/mem.h"
@@ -8,7 +8,7 @@ Memory paging. These functions call code in a CODE bank or a CODE page mapped at
 
 Compile with `-I` pointing at this repo's `src/` folder.
 
-Hardware: the MMU registers, NextReg 0x50 to 0x57. Page 255 in MMU0 or MMU1 shows the ROM. Allocation, in a dot command only, goes through NextZXOS (IDE_BANK) with z88dk's `esx_ide_bank_*` calls.
+Hardware: the MMU registers, NextReg 0x50 to 0x57. Page 255 in MMU0 or MMU1 shows the ROM. Allocation, in a dot command only, goes through NextZXOS (IDE_BANK) with z88dk's `esx_ide_bank_*` calls. `sp_page_total` makes the IDE_BANK call itself, through the esxDOS hook M_P3DOS.
 
 ## RAM in a NEX
 
@@ -100,7 +100,7 @@ Only `sp_far16`, `sp_far16_ptr`, `sp_far16_u8`, `sp_far8`, `sp_far8_ptr`, the `s
 
 Reading a NextReg through port 0x243B selects it, and so does writing one through the port, as `sp_mmu_pair_map` and `sp_mmu_slot_map` do. A function that does either changes the selection. Code that selects a register and then reads it in two steps must not be interrupted by such a call; `sp_irq_isr` saves and restores the selection for this reason.
 
-MMU slots: `sp_far16`, `sp_far16_ptr` and `sp_far16_u8` change MMU6 and MMU7 for the length of the call and put them back. `sp_far8` and `sp_far8_ptr` change MMU6 for the length of the call and put it back; they do not touch MMU7. `sp_data16`, `sp_data16_ptr` and `sp_data16_u8` change MMU6 and MMU7 for the length of the call and put them back. `sp_data8`, `sp_data8_ptr`, `sp_peek`, `sp_poke`, `sp_peekw` and `sp_pokew` change MMU7 for the length of the call or the access and put it back; they do not touch MMU6. `sp_mmu_pair_map` changes the two slots it is given, and `sp_mmu_slot_map` the one slot it is given, and both leave them changed. The page functions change no slot.
+MMU slots: `sp_far16`, `sp_far16_ptr` and `sp_far16_u8` change MMU6 and MMU7 for the length of the call and put them back. `sp_far8` and `sp_far8_ptr` change MMU6 for the length of the call and put it back; they do not touch MMU7. `sp_data16`, `sp_data16_ptr` and `sp_data16_u8` change MMU6 and MMU7 for the length of the call and put them back. `sp_data8`, `sp_data8_ptr`, `sp_peek`, `sp_poke`, `sp_peekw` and `sp_pokew` change MMU7 for the length of the call or the access and put it back; they do not touch MMU6. `sp_mmu_pair_map` changes the two slots it is given, and `sp_mmu_slot_map` the one slot it is given, and both leave them changed. `sp_page_total` changes MMU0, MMU1 (in a NEX), MMU2, MMU6 and MMU7 for the length of the call and puts them back. The page allocation functions change no slot.
 
 Rules for the caller:
 
@@ -144,6 +144,10 @@ The MMU functions check the slot number. `sp_mmu_pair_map` and `sp_mmu_slot_map`
 The `sp_data` functions, `sp_peek`, `sp_poke`, `sp_peekw` and `sp_pokew` check nothing either. Under `dotn` they read `_z_page_table` without a bound check.
 
 The page allocation functions check only `n`. `sp_page_run_reserve` returns `SP_PAGE_NONE` for an `n` of 0. `sp_page_alloc` and `sp_page_free` with an `n` of 0 do nothing and return 0. The caller gives an `out` or `pages` array of `n` bytes; it is not checked.
+
+## File lists
+
+`sp_page_total` has a list of its own beside its source, `src/mem/sp_page_total.lst` ([tools.md](tools.md#file-lists)). Its `@` line brings `sp_irq_save` and `sp_irq_restore` and puts them in main memory with it. `sp.py lib add` writes that line.
 
 ## sp_far16
 
@@ -638,3 +642,36 @@ Reserves `n` consecutive 8K RAM pages from NextZXOS, starting on an even page, s
 **Calls** none. It uses z88dk's `esx_ide_bank_total`, `esx_ide_bank_reserve` and `esx_ide_bank_free`. Free the run with `sp_page_free` or `esx_ide_bank_free`.
 
 **Since** `0.1.0`
+
+## sp_page_total
+
+```c
+uint8_t sp_page_total(void) __preserves_regs(iyl,iyh);
+```
+
+Asks NextZXOS how many 8K RAM pages the Next has: physical pages 0 to the result minus 1 exist. It makes the NextZXOS call `IDE_BANK` ($01BD) with the reason `rc_bank_total` for ZX memory, through the esxDOS hook `M_P3DOS` ($94) (the NextZXOS and esxDOS API document, `NextZXOS_and_esxDOS_APIs.pdf` in the NextZXOS distribution). In a NEX and in a dot command.
+
+The call runs as `sp_dot_run` runs its dot command ([file.md](file.md#sp_dot_run)):
+
+- Interrupts are off. When hardware IM2 is on (NextReg 0xC0 bit 0, as `sp_irq_im2_on` sets it), the call runs in IM 1 with that bit clear. Afterwards the function puts back IM 2, NextReg 0xC0 and the interrupt state. The program's interrupt handler does not run during the call.
+- `M_P3DOS` needs the system variables page (page 10, the lower half of RAM bank 5) in MMU2. In a NEX it also needs the ROM (0xFF) in MMU0 and MMU1. The function maps them for the call. A dot command keeps MMU0 and MMU1 as they are, because its own startup code and z88dk's library are at 0x2000.
+- `IDE_BANK` pages RAM bank 7 at 0xC000 to 0xFFFF and runs on the NextZXOS stack. The function puts the old MMU6 and MMU7 back afterwards.
+
+Rules for the caller:
+
+- `sp_page_total`, the functions it calls and its stack must be at 0x6000 to 0xBFFF: in main memory, with the stack below 0xC000 (`zpragma.inc`).
+- Do not call it from an interrupt handler.
+
+**Returns** the number of 8K RAM pages, for example 224 on a 2 MB Next. 0xFF when the call reports an error. `M_P3DOS` works only in NextZXOS mode, not in esxDOS mode.
+
+**Links in** main memory.
+
+**Changes** the NextReg selected at port 0x243B, and the alternate registers. During the call: interrupts off; MMU0 and MMU1 (in a NEX), MMU2, MMU6 and MMU7; and with hardware IM2 on, IM 1 and NextReg 0xC0 bit 0 clear. Afterwards they are as they were.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags change.
+
+The function is assembly. `sp_page_total.c` also holds it in C, commented out, for reference.
+
+**Calls** `sp_irq_save`, `sp_irq_restore`.
+
+**Since** `0.2.0`

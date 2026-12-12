@@ -1,6 +1,6 @@
 # tools
 
-`tools/sp.py` is the framework's command line tool. It makes new projects, adds banks to them, and adds library functions to their file lists. It also runs the framework's `make check`, and the graphics conversion commands of `tools/sp_gfx.py`.
+`tools/sp.py` is the framework's command line tool. It makes new projects, adds banks to them, and adds library functions to their file lists. It also runs the framework's `make check`, the graphics conversion commands of `tools/sp_gfx.py`, and the sample conversion commands of `tools/sp_snd.py`.
 
 The framework is the git repository `gitinit2gameshit` (Git Init to Games Hit). In this page, `path/to/gitinit2gameshit` means your checkout of it, whatever its folder is called.
 
@@ -384,6 +384,34 @@ sp.py gfx COMMAND [ARGUMENTS ...]
 
 Graphics conversion commands. [gfx.md](gfx.md) describes them. `sp.py gfx` passes everything after `gfx` unchanged to `tools/sp_gfx.py`, and exits with the exit status that it returns. `sp.py gfx --help` is the help of `sp_gfx.py`. When `tools/sp_gfx.py` is not there, `sp.py gfx` stops with the error `the gfx commands are not installed`.
 
+### sp.py snd
+
+```
+sp.py snd convert WAV --rate HZ [--out FILE]
+```
+
+Sample conversion for the `sound` folder's player ([sound.md](sound.md)). `sp.py snd` passes everything after `snd` unchanged to `tools/sp_snd.py`, and exits with the exit status that it returns. `sp.py snd --help` is the help of `sp_snd.py`. `python3 tools/sp_snd.py convert ...` runs the same command on its own. When `tools/sp_snd.py` is not there, `sp.py snd` stops with the error `the snd commands are not installed`.
+
+`convert` reads the WAV file `WAV` and writes its samples as the player plays them: one byte a sample, 8-bit unsigned (128 is silence), mono, at `HZ` samples a second, with no header.
+
+- It reads PCM with 8, 16, 24 or 32 bits a sample, and float with 32 or 64 bits, also in the extensible WAV format, with any number of channels and at any rate. Other formats stop it with an error.
+- Several channels are mixed into one, as the mean of the channels.
+- To a lower rate, each output sample is the mean of the input samples from its own position to the next output sample's position. To a higher rate, it is the straight line between the two input samples around its position. At the same rate the samples are kept as they are.
+- A sample from -1.0 to 1.0 becomes `v * 128 + 128`, rounded, and clamped to 0 to 255. An 8-bit input at the same rate gives back its own bytes.
+- `--rate` is 3425 to 875000, the rates of prescaler 255 to 1.
+- `--out` gives the output file. Without it, the output is `WAV` with the extension `.raw`. The command never writes over its input file.
+
+It prints the input's format, the number of samples written, and the prescaler of the rate nearest to `HZ` (`SP_SND_PRESCALER(HZ)` in `sound.h`), with the rate that prescaler plays at. When the output has more than 65535 samples, it prints a note: one `sp_snd_play` call plays at most 65535.
+
+```
+$ sp.py snd convert shot.wav --rate 7042
+read shot.wav: PCM, 16 bits, 2 channels at 22050 Hz, 22050 samples
+wrote shot.raw: 7042 samples, 8-bit unsigned mono at 7042 Hz
+prescaler 124 (SP_SND_PRESCALER(7042)) plays them at 7056 Hz
+```
+
+An error prints one line, `sp.py snd: error: ...`, and exits with status 1. A usage error, such as a `--rate` out of range, exits with status 2.
+
 ### Options for every command
 
 - `-C DIR`: run as if `sp.py` was started in `DIR`. `sp.py -C mygame bank list` is the same as `cd mygame; sp.py bank list`. With `new`, the new directory is made inside `DIR`.
@@ -414,6 +442,7 @@ Graphics conversion commands. [gfx.md](gfx.md) describes them. `sp.py gfx` passe
 | `.../banks.mk was not written by sp.py` | `banks.mk` has no `SP_TYPE` or `SP_LIB`. |
 | `core version ...` | `core set` was given a version that is not `MAJOR.MINOR.SUB`, or one with a number out of range. |
 | `the gfx commands are not installed` | `tools/sp_gfx.py` is missing. |
+| `the snd commands are not installed` | `tools/sp_snd.py` is missing. |
 | `... is outside the project` | `asset add` was given a file outside the project directory. |
 | `symbol ... is already used` | Another asset has that C name. Use `--symbol`. |
 | `no asset ...` | `asset remove` found no such asset in that list. |

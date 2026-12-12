@@ -27,7 +27,7 @@ DOTN_ONLY := src/mem/sp_page_alloc.c src/mem/sp_page_free.c src/mem/sp_page_run_
 	src/file/sp_dot_map_state.c src/file/sp_dot_map_load.c src/file/sp_dot_map_read.c \
 	src/file/sp_dot_map_read_page.c
 NEX_ONLY := src/vidplayer/vp_nex.c src/vidplayer/vp_nex_map.c src/file/sp_dot_run.c
-CORE_30303 = $(filter src/cache/%,$(SRCS))
+CORE_30303 = $(filter src/cache/% src/sound/%,$(SRCS))
 
 .PHONY: check clean
 

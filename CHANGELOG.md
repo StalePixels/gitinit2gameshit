@@ -12,9 +12,12 @@
 - **Projects made before this change must upgrade.** Run `tools/sp_upgrade.py` in the project's folder: its 0.2.0 step merges the new `Makefile`, writes `banks.mk` again, and replaces each line for a library function with a list of its own by that function's `@` line ([docs/tools.md](docs/tools.md#sp_upgradepy)).
 - `sp.py lib add sp_nex_map_load` and `sp.py lib add sp_dot_map_load` work: their docs no longer name the progress function as a library function that they call.
 - `sp.py lib add` takes a function's `**Calls in a dot command**` line in a dot command project ([docs/tools.md](docs/tools.md#sppy-lib-add)).
+- `sp_page_total`: asks NextZXOS how many 8K RAM pages the Next has (IDE_BANK through M_P3DOS), in a NEX and in a dot command ([docs/mem.md](docs/mem.md#sp_page_total)).
 - `sp_nex_map_read`: the `nop` that came before the first CRC read now comes after the second, so the token read gets its own byte from the port, which takes 16 T-states a byte ([docs/file.md](docs/file.md)).
 - New folder `zxn`: `zxn/zxn.h`, the Next names that z88dk does not give. It has ports (`SP_IO_KEMPSTON_1`, `SP_IO_MOUSE_X` and others), a 16-bit `SP_SYSVAR_FRAMES`, print control codes for `printf` (`SP_PRINT_INK`, `SP_PRINT_AT` and others), the two blend layer orders of NextReg 0x15, and sprite X helpers. It includes z88dk's `<arch/zxn.h>` and `<arch/zxn/sysvar.h>` ([docs/zxn.md](docs/zxn.md)).
 - The library and the examples name the ports, NextRegs, esxDOS calls and system variables they use, and the register bits that z88dk has names for, with z88dk's names or `zxn.h`'s in place of the numbers. Assembly files get z88dk's names from `config_zxn_private.inc`. The built code is the same.
+- New folder `sound`: a sample player. `sp_snd_play` plays 8-bit unsigned samples from a physical address to a DAC port with a timed zxnDMA transfer in burst mode, at the rate of the prescaler that `sp_snd_init` sets, so the CPU runs while a sample plays. `sp_snd_stop`, `sp_snd_pause` and `sp_snd_resume` stop it, and pause and resume it from the zxnDMA's byte counter; `sp_snd_pause` and `sp_snd_stop` leave the zxnDMA in its normal mode. `sp_snd_playing` tells whether a sample is playing. Needs core 3.03.03 ([docs/sound.md](docs/sound.md)).
+- `sp.py snd convert`: converts a WAV file into the sample player's format, 8-bit unsigned mono at a chosen rate, and prints the prescaler for that rate ([docs/tools.md](docs/tools.md#sppy-snd)).
 
 ## 0.1.1 - 20261209
 

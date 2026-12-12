@@ -298,4 +298,17 @@ int8_t sp_page_free(uint8_t n, const uint8_t *pages);
  */
 uint8_t sp_page_run_reserve(uint8_t n);
 
+/*
+ * sp_page_total - the number of 8K RAM pages that NextZXOS says the Next
+ * has (IDE_BANK, rc_bank_total, through M_P3DOS). In a NEX and in a dot
+ * command. Pages 0 to the result - 1 exist.
+ *   Returns the number of pages, or 0xFF when the call fails.
+ *   Runs with interrupts off and, with hardware IM2 on, in IM 1; maps the
+ *   ROM in MMU0-1 (NEX only) and page 10 in MMU2 for the call. Puts back
+ *   the slots (MMU6 and MMU7 too), NextReg 0xC0, IM 2 and the interrupt
+ *   state. The code and its stack must be in 0x6000-0xBFFF.
+ *   Links in main memory. Calls: sp_irq_save, sp_irq_restore.
+ */
+uint8_t sp_page_total(void) __preserves_regs(iyl,iyh);
+
 #endif
