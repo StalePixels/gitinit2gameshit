@@ -42,6 +42,7 @@ In that file, the names have two underscores: `__IO_NEXTREG_REG`, `__REG_MMU6`, 
 | `SP_IO_MOUSE_Y` | 0xFFDF | Kempston mouse Y |
 | `SP_IO_MOUSE_BUTTONS` | 0xFADF | Kempston mouse wheel and buttons |
 | `SP_IO_UART_SELECT` | 0x153B | UART select |
+| `SP_IO_CTC_0` | 0x183B | CTC channel 0 |
 | `SP_IO_CTC_1` | 0x193B | CTC channel 1 |
 | `SP_IO_CTC_2` | 0x1A3B | CTC channel 2 |
 

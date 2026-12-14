@@ -26,6 +26,7 @@
 #define SP_IO_MOUSE_Y         0xFFDF   /* Kempston mouse Y */
 #define SP_IO_MOUSE_BUTTONS   0xFADF   /* Kempston mouse wheel and buttons */
 #define SP_IO_UART_SELECT     0x153B   /* UART select */
+#define SP_IO_CTC_0           0x183B   /* CTC channel 0 */
 #define SP_IO_CTC_1           0x193B   /* CTC channel 1 */
 #define SP_IO_CTC_2           0x1A3B   /* CTC channel 2 */
 
