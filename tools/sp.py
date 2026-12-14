@@ -1061,7 +1061,7 @@ def cmd_bank_add(args, out):
 @command("bank", "remove", help="remove a bank or page from banks.mk, and its .lst",
          args=[(("name",), {"metavar": "NAME", "help": "bank or page name"}),
                (("--force",), {"action": "store_true",
-                               "help": "remove it even when its .lst lists files, and delete the bank's own source files that the .lst lists"})])
+                               "help": "remove it even when its .lst lists files; the files stay"})])
 def cmd_bank_remove(args, out):
     project = Project.find(args.directory or ".")
     names = [n for n, _ in project.banks + project.pages]
@@ -1081,18 +1081,9 @@ def cmd_bank_remove(args, out):
     project.pages = [(n, p) for n, p in project.pages if n != args.name]
     project.save()
     out.append("Removed %s %s (%d) from banks.mk" % (kind, args.name, num))
-    deleted = []
-    if args.force:
-        for e in entries:
-            path = os.path.normpath(os.path.join(bank_dir, e))
-            if os.path.dirname(path) == bank_dir and os.path.isfile(path):
-                os.remove(path)
-                deleted.append(e)
     if os.path.isfile(lst):
         os.remove(lst)
-        deleted.append(os.path.basename(lst))
-    for d in deleted:
-        out.append("Deleted src/%s/%s" % (args.name, d))
+        out.append("Deleted %s" % lst_rel)
     if os.path.isdir(bank_dir):
         left = sorted(os.listdir(bank_dir))
         if left:

@@ -21,6 +21,9 @@
 - `sp.py snd convert`: converts a WAV file into the sample player's format, 8-bit unsigned mono at a chosen rate, and prints the prescaler for that rate ([docs/tools.md](docs/tools.md#sppy-snd)).
 - `layer2`: the build define `SP_L2_IRQ_ON` leaves interrupts on while Layer 2 is mapped, for a program that must take interrupts during a long fill, blit or load. With it every build type uses the MMU method, a NEX too, and `SP_L2_MMU_SLOT` can be 2-7 in a NEX. The interrupt handler keeps the rules in [docs/layer2.md](docs/layer2.md#interrupts-on-sp_l2_irq_on). Without it the built code is the same.
 - `banks.mk` links every CODE page at 0xC000, the first half of a bank (`CRT_ORG_BANK_NN_L`) as well as the second, so z80asm no longer warns `integer range` where zsdcc takes the high byte of an address in a page. The `sp_upgrade.py` 0.2.0 step writes it, and removes the `zpragma.inc` lines that set the same origins ([docs/tools.md](docs/tools.md#pages)).
+- `sp.py bank remove --force` deletes only the bank's `.lst`. The source files that the list named stay in place, and the command names them ([docs/tools.md](docs/tools.md#sppy-bank-remove)).
+- `sp_upgrade.py` stops at the first step that leaves conflicts, and records that step as the one to finish. After the fix it records that version and runs the later steps. A later step no longer merges into a `Makefile` that still has conflict markers ([docs/tools.md](docs/tools.md#what-it-shows-and-when-it-writes)).
+- `docs/mem.md`: the memory that NextZXOS keeps its data in, from the NextZXOS documents. A NextZXOS call (through M_P3DOS, as `sp_page_total` and `sp_drive_map` make) needs that data in place, so a NEX that makes such calls leaves the memory alone, or copies the data out and back around each call, and does not load its own banks there. esxDOS file and stream calls are a separate API ([docs/mem.md](docs/mem.md#memory-that-nextzxos-uses)).
 
 ## 0.1.1 - 20261209
 

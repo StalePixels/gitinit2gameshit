@@ -1232,6 +1232,8 @@ The functions in this section are the only ones that use the shadow Layer 2. Eve
 
 Each Layer 2 needs its own banks. In 256x192 mode a full Layer 2 is three 16K banks. A program that shows only rows 0-127 needs two banks for each, and sets the clip window to those rows with `sp_l2_256_clip_set`.
 
+Banks 8 to 11 in the example below are also memory that NextZXOS uses ([Memory that NextZXOS uses](mem.md#memory-that-nextzxos-uses)).
+
 ```c
 sp_l2_bank_set(8);              /* shown: banks 8-9 */
 sp_l2_shadow_bank_set(10);      /* shadow: banks 10-11 */

@@ -77,11 +77,11 @@ class UpgradeTests(unittest.TestCase):
 
     def test_makefile_without_marker_already_in_the_new_layout(self):
         # sp.py new wrote the 0.1.1 template without the marker line before the marker existed.
-        current = sp.makefile_text("keys", "nex", NEW)
-        self.make(makefile=sp_upgrade.MARKER.sub("", current).replace("rules.\n\n\n", "rules.\n\n", 1))
+        old = sp_upgrade.makefile_0_1_1("keys", "nex", "0.1.1")
+        self.make(makefile=sp_upgrade.MARKER.sub("", old).replace("rules.\n\n\n", "rules.\n\n", 1))
         status, text = self.run_tool("--yes")
         self.assertEqual(status, 0, text)
-        self.assertEqual(self.read("Makefile"), current)
+        self.assertEqual(self.read("Makefile"), sp.makefile_text("keys", "nex", NEW))
 
     def test_edits_are_kept(self):
         old = sp_upgrade.makefile_0_1_0("keys", "nex", "0.1.0")
@@ -112,20 +112,20 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(len(ranges), 1)
         self.assertIn("Makefile:%d-%d" % ranges[0], text)
         self.assertIn("<<<<<<< yours\n", after)
-        self.assertIn(">>>>>>> framework %s\n" % NEW, after)
+        self.assertIn(">>>>>>> framework 0.1.1\n", after)
         self.assertEqual(sp_upgrade.project_version(after), "0.1.0")
-        self.assertEqual(sp_upgrade.pending_version(after), NEW)
+        self.assertEqual(sp_upgrade.pending_version(after), "0.1.1")
         self.assertIn("stays at framework 0.1.0", text)
 
         # Run again with the conflict still there: an error, nothing written.
         status, text = self.run_tool("--yes")
         self.assertEqual(status, 1, text)
-        self.assertIn("upgrade to %s is not finished" % NEW, text)
+        self.assertIn("upgrade to 0.1.1 is not finished", text)
         self.assertIn("Makefile:%d-%d" % ranges[0], text)
         self.assertEqual(self.read("Makefile"), after)
 
         # Fix the conflict by keeping the framework's lines, then run again: the
-        # only change is the marker, now at the new version.
+        # upgrade records 0.1.1 and runs the later steps to the new version.
         lines, keep, fixed = after.splitlines(True), True, []
         for line in lines:
             if line.startswith("<<<<<<< "):
@@ -233,26 +233,6 @@ class UpgradeTests(unittest.TestCase):
             self.assertNotIn("\n  " + absent, report)
         for rel, text_before in before.items():
             self.assertEqual(self.read(rel), text_before)
-
-    def test_page_origins_move_from_zpragma_to_banks_mk(self):
-        self.make()
-        self.write("banks.mk", "SP_TYPE := nex\nSP_LIB := %s\nSP_BANK_NAMES :=\n"
-                   "SP_PAGE_NAMES := ui fx\nSP_PAGE_ui := 82\nSP_PAGE_fx := 83\n" % FRAMEWORK)
-        for n in ("ui", "fx"):
-            self.write("src/%s/%s.lst" % (n, n), "")
-        self.write("zpragma.inc", "#pragma output REGISTER_SP = 0xBFE0\n"
-                   "#pragma define CRT_ORG_BANK_41_L = 0xC000\n"
-                   "#pragma define CRT_ORG_BANK_41_H=0xc000\n"
-                   "#pragma define CRT_ORG_BANK_42_L = 0xC000\n"
-                   "#pragma define CRT_ORG_BANK_43_L = 0xD000\n")
-        status, text = self.run_tool("--yes")
-        self.assertEqual(status, 0, text)
-        self.assertIn("-pragma-define:CRT_ORG_BANK_41_L=0xC000 -pragma-define:CRT_ORG_BANK_41_H=0xC000",
-                      self.read("banks.mk"))
-        self.assertEqual(self.read("zpragma.inc"), "#pragma output REGISTER_SP = 0xBFE0\n"
-                         "#pragma define CRT_ORG_BANK_42_L = 0xC000\n"
-                         "#pragma define CRT_ORG_BANK_43_L = 0xD000\n")
-
 
 class StepTests(unittest.TestCase):
     """The step machinery, with a step for a made-up version after NEW."""

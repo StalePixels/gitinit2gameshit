@@ -486,6 +486,11 @@ class Upgrade:
                 s["fn"](self)
                 self.steps.append(s)
                 self.version = s["version"]
+                # A later step merges into the files that this one wrote, so
+                # its conflicts are fixed first: the upgrade stops at this step.
+                if any(self.conflicts(rel) for rel in self.changed()):
+                    self.target = s["version"]
+                    break
         self.step = self.target
         marker = sp.version_marker(self.target)
         if any(self.conflicts(rel) for rel in self.changed()):

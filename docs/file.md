@@ -792,4 +792,6 @@ Rules for the caller:
 
 **Calls** none.
 
+This is a NextZXOS call: the NextZXOS memory must be in place when it runs ([Memory that NextZXOS uses](mem.md#memory-that-nextzxos-uses)).
+
 **Since** `0.1.0`

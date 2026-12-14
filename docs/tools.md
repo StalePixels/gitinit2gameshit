@@ -163,8 +163,8 @@ sp.py bank remove NAME [--force]
 Removes the bank or page `NAME` from `banks.mk` and deletes its `.lst`.
 
 - Without `--force`, a bank with any file in its `.lst` is refused. Take the files out first: `sp.py lib remove` for library functions, an editor for your own files.
-- With `--force`, the bank is removed with its list. The source files that the `.lst` names and that are in the folder `src/NAME` are deleted. Library files are never deleted.
-- Other files in `src/NAME`, such as headers, are left, and the command names them. The folder is deleted when it is empty.
+- With `--force`, a bank with files in its `.lst` is removed too. The command deletes only the `.lst`. It deletes no source file: the files that the `.lst` named stay where they are and are no longer built.
+- Files left in `src/NAME` are named in the output. The folder is deleted when it is empty.
 
 For a dot command, `DOTN_LAST_PAGE` follows the highest bank or page that is left.
 
@@ -496,7 +496,7 @@ On a terminal the diff is in colour: removed lines red, added lines green, conte
 - `--dry-run` (`-n`) shows everything and writes nothing. It exits with status 0 when an upgrade is pending and when the project is already current, and says which. It exits with status 1 only on an error.
 - `--yes` (`-y`) writes without the question, for scripts and agents. When a file has conflicts, it writes nothing and exits with status 1, unless `--write-conflicts` is given too. With `--write-conflicts` it writes the files with their conflict markers, keeps the project at its old version, and lists the conflicts as `file:first-last` line numbers.
 
-A conflict is a block between `<<<<<<< yours` and `>>>>>>> framework VERSION` lines: the project's lines first, then `=======`, then the framework's. Keep the lines you want and delete the three marker lines. When conflicts are not written, nothing is written, so the project stays at its old version. When they are written, the project also stays at its old version: the version line gets `Upgrading to VERSION: fix the conflicts, then run sp_upgrade.py again.` added, and `make` fails on the marker lines until you fix them. Run the tool again after the fix. With conflicts still in the project's files, it lists them and writes nothing. With none left, it records the new version and runs any later steps.
+A conflict is a block between `<<<<<<< yours` and `>>>>>>> framework VERSION` lines: the project's lines first, then `=======`, then the framework's. Keep the lines you want and delete the three marker lines. When conflicts are not written, nothing is written, so the project stays at its old version. When they are written, the project also stays at its old version: the version line gets `Upgrading to VERSION: fix the conflicts, then run sp_upgrade.py again.` added, and `make` fails on the marker lines until you fix them. VERSION is the step with the conflicts. The tool runs no later step in that run, because a later step merges into the files that this step changed. Run the tool again after the fix. With conflicts still in the project's files, it lists them and writes nothing. With none left, it records the new version and runs any later steps.
 
 ### The project's settings
 

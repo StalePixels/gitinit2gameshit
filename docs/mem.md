@@ -12,7 +12,7 @@ Hardware: the MMU registers, NextReg 0x50 to 0x57. Page 255 in MMU0 or MMU1 show
 
 ## RAM in a NEX
 
-A NEX owns all the RAM. It does not get memory from NextZXOS: it plans its own pages. Its code and data are in the 16K banks that the NEX loads: main memory (banks 5, 2 and 0) and the bank of every CODE bank, CODE page and data bank in its `banks.mk`. Every other page of the RAM fitted is the program's to use as it likes, and the program keeps those uses out of its own banks. `sp_page_alloc`, `sp_page_free` and `sp_page_run_reserve` are for dot commands only: in a NEX build they stop the build with `#error`.
+A NEX owns all the RAM. It does not get memory from NextZXOS: it plans its own pages. Its code and data are in the 16K banks that the NEX loads: main memory (banks 5, 2 and 0) and the bank of every CODE bank, CODE page and data bank in its `banks.mk`. Every other page of the RAM fitted is the program's to use as it likes, and the program keeps those uses out of its own banks. Some of it holds NextZXOS data, which a NextZXOS call needs ([Memory that NextZXOS uses](#memory-that-nextzxos-uses)). `sp_page_alloc`, `sp_page_free` and `sp_page_run_reserve` are for dot commands only: in a NEX build they stop the build with `#error`.
 
 The NEX header has a RAM required field that tells the loader how much RAM the NEX needs:
 
@@ -24,6 +24,28 @@ z88dk's `appmake` sets the field to 1 when the NEX holds any 16K bank of 48 or h
 ```make
 -Cz"--clean --fullsize --main-fence 0xC000 --nex-2mb"
 ```
+
+## Memory that NextZXOS uses
+
+A dot command is a guest. NextZXOS runs it, and it exits back to NextZXOS, so it puts back everything that it changes. A NEX takes over the machine, and in almost every case it never exits back to NextZXOS. It owns all the RAM, the tilemap memory, the Layer 2 banks and the rest of the hardware.
+
+NextZXOS keeps its own data in memory. The NextZXOS documents, in `docs/nextzxos/` of the NextZXOS distribution, give this memory:
+
+- `NextZXOS_and_esxDOS_APIs.pdf`, IDE_BANK: NextZXOS and NextBASIC reserve the first 18 8K pages of RAM for their own use, pages 0 to 17 (16K banks 0 to 8). They also reserve the first 6 8K pages of DivMMC memory.
+- `NextBASIC_New_Commands_and_Features.pdf`, "Sprite engine data": 16K bank 8 holds NextZXOS system data.
+- `NextZXOS_and_esxDOS_APIs.pdf`, IDE_SNAPLOAD: 16K bank 7 holds +3DOS data.
+- `NextZXOS_and_esxDOS_APIs.pdf`, M_P3DOS: page 10, the lower half of 16K bank 5, holds the system variables. It must be in MMU2 for the call.
+- `NextZXOS_and_esxDOS_APIs.pdf`, IDE_BANK: the Layer 2 banks of NextZXOS are 16K banks 9, 10 and 11 (pages 18 to 23) by default. The NextBASIC command `LAYER BANK` can move them, and NextReg 0x12 and 0x13 give the current ones.
+- `NextZXOS_and_esxDOS_APIs.pdf`, IDE_BANK: BASIC programs, drivers and programs that stay in memory can reserve pages before the NEX starts. IDE_BANK gives out the highest free page first. The documents give no fixed numbers for these pages.
+
+This memory matters to NextZXOS calls: the +3DOS and IDE calls, which a program makes through the esxDOS hook M_P3DOS. In the framework, `sp_page_total` and `sp_drive_map` make such calls. The esxDOS calls for files and streams are a separate API. For them, `NextZXOS_and_esxDOS_APIs.pdf` ("The esxDOS-compatible API") asks only for the 48K BASIC ROM at the bottom of memory, and names no RAM of NextZXOS.
+
+A NextZXOS call needs this memory to hold the NextZXOS data at the moment of the call. A NEX that makes NextZXOS calls, itself or through a framework function, does one of two things:
+
+- It leaves that memory alone.
+- It uses that memory, for example for the tilemap in bank 7 or for Layer 2 in banks 8 and 9. It copies the NextZXOS data somewhere else first, and copies it back before each NextZXOS call.
+
+The second way does not work for data that the NEX file loads. The loader writes it over the NextZXOS data before the program starts, so the program has no chance to copy the NextZXOS data first. A NEX that makes NextZXOS calls does not load its CODE banks, CODE pages or data banks over this memory. For example, `sp_page_total` returns 0 when the NEX loads its own banks over 16K banks 8 to 11.
 
 ## CODE banks and CODE pages
 
@@ -661,6 +683,7 @@ Rules for the caller:
 
 - `sp_page_total`, the functions it calls and its stack must be at 0x6000 to 0xBFFF: in main memory, with the stack below 0xC000 (`zpragma.inc`).
 - Do not call it from an interrupt handler.
+- This is a NextZXOS call: the NextZXOS memory must be in place when it runs ([Memory that NextZXOS uses](#memory-that-nextzxos-uses)). When it is not, the result can be 0.
 
 **Returns** the number of 8K RAM pages, for example 224 on a 2 MB Next. 0xFF when the call reports an error. `M_P3DOS` works only in NextZXOS mode, not in esxDOS mode.
 
