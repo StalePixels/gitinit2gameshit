@@ -370,6 +370,33 @@ The exit status is 0 when there is no finding and 1 when there is one or more. W
 
 Limits: the audit reads `.c` files only, not `.asm` files. A use hidden in a macro's expansion is not seen: a macro whose body calls a bank function directly is not checked. Code inside a `#if` that is off is still read, so a use there is reported. A function pointer that is stored in one bank and called from code in another bank is seen only where the function's name is written. A pointer to bank data is seen only where the array's name is written: a read through the pointer in code that does not have the bank mapped is not reported. An array declared only in a header is not known to be an array, so each use of its name is reported.
 
+### sp.py size
+
+```
+sp.py size [NAME ...] [--map FILE]...
+```
+
+Reports how many bytes the program uses in each bank and page, from the link map. Run `make` first. It reads the same maps as `sp.py audit`, or only the maps named with `--map`; with more than one map, each map's report starts with its path.
+
+With no `NAME`, it prints one line for each bank and page that the map links, with the bytes used and the bytes free of its 16K or 8K:
+
+```
+bank match (26): 7112 bytes, 9272 free
+page dfcode (40): 4692 bytes, 3500 free
+```
+
+With a bank or page name from `banks.mk`, or `main`, it prints that place's line, then every function and data item in it, largest first, with its source file:
+
+```
+bank match (26): 7112 bytes, 9272 free
+   1250  penalty  src/match/match.c
+   1224  can_move  src/match/match.c
+```
+
+An item is a C name (`static` names too) or a public assembly label. Its size is the bytes from its address to the next item's in the same section, or to the end of the section, so it includes any data or unnamed code that follows it. Names at one address are one item. Bytes before a section's first item show as `(no name)`. Main memory has no fixed size, so its line gives the bytes of the sections that have items, and no free bytes.
+
+zsdcc can make a function hundreds of bytes bigger or smaller after a small change to it, as its register allocation changes. After a change, the list shows which function grew.
+
 ### sp.py check
 
 ```

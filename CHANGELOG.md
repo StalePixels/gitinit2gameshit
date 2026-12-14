@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - WIP
+
+- `sp.py size`: the bytes each bank and page uses and has free, from the link map; with a bank or page name, or `main`, every function and data item in it, largest first, with its source file ([docs/tools.md](docs/tools.md#sppy-size)).
+
 ## 0.2.0 - 20261214
 
 - `sp.py dotn append`: appends a data file to a dot command, with the same trailer as `sp.py nex append` ([docs/tools.md](docs/tools.md#sppy-dotn-append)).

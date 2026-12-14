@@ -1953,22 +1953,17 @@ def cmd_dotn_append(args, out):
     out.append("wrote %s: dot command %d bytes, data at offset %d, %d bytes" % (args.output, len(dot), len(dot), len(data)))
 
 
-@command("audit", help="report code in one bank that uses a function or data linked in another bank (run make first)",
-         args=[(("-D",), {"dest": "defines", "action": "append", "metavar": "NAME[=VALUE]",
-                          "help": "a macro that the compiler defines, as with zcc -D; give each one the build passes"}),
-               (("--map",), {"dest": "maps", "action": "append", "metavar": "FILE",
-                             "help": "the link map to read; default every .map in build/TYPE/tmp/ (each build "
-                                     "type's folder), build/tmp/ and build/tmp-*/"})])
-def cmd_audit(args, out):
-    project = Project.find(args.directory or ".")
+def find_maps(project, given, what):
+    """The link maps to read: the files given with --map, or every .map in
+    build/TYPE/tmp/, build/tmp/ and build/tmp-*/. `what` ends the error when
+    there is none: what the command reads the map for."""
     build = os.path.join(project.root, "build")
-    defines = parse_defines(args.defines)
     maps = []
-    for m in args.maps or []:
+    for m in given or []:
         if not os.path.isfile(m):
             raise SpError("--map %s: no such file. Run make first." % m)
         maps.append(m)
-    if not args.maps and os.path.isdir(build):
+    if not given and os.path.isdir(build):
         for d in sorted(os.listdir(build)):
             if d == "tmp" or d.startswith("tmp-"):
                 folder = os.path.join(build, d)
@@ -1978,8 +1973,20 @@ def cmd_audit(args, out):
                 continue
             maps.extend(os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".map"))
     if not maps:
-        raise SpError("no link map in build/debug/tmp/. Run make first: the audit reads where the linker placed "
-                      "each name.")
+        raise SpError("no link map in build/debug/tmp/. Run make first: %s." % what)
+    return maps
+
+
+@command("audit", help="report code in one bank that uses a function or data linked in another bank (run make first)",
+         args=[(("-D",), {"dest": "defines", "action": "append", "metavar": "NAME[=VALUE]",
+                          "help": "a macro that the compiler defines, as with zcc -D; give each one the build passes"}),
+               (("--map",), {"dest": "maps", "action": "append", "metavar": "FILE",
+                             "help": "the link map to read; default every .map in build/TYPE/tmp/ (each build "
+                                     "type's folder), build/tmp/ and build/tmp-*/"})])
+def cmd_audit(args, out):
+    project = Project.find(args.directory or ".")
+    defines = parse_defines(args.defines)
+    maps = find_maps(project, args.maps, "the audit reads where the linker placed each name")
     newest_src = 0.0
     findings, files = [], 0
     include_dirs = [os.path.join(project.root, "src"), os.path.join(project.lib_abs(), "src")]
@@ -2025,6 +2032,109 @@ def cmd_audit(args, out):
                % (files, ", ".join(os.path.relpath(m, project.root) for m in maps)))
     if skipped:
         out.append("not audited, linked in no map: %s" % ", ".join(skipped))
+
+
+SIZE_LINE = re.compile(r"^(\w+)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*(addr|const),\s*(public|local),[^,]*,\s*[^,]*,"
+                       r"\s*([^,]*),\s*(.*)$")
+PLACE_BYTES = {"bank": 16384, "page": 8192}
+
+
+def section_place(section):
+    """Where a map section is: "main", ("bank", n) or ("page", p), as read_map names it."""
+    b = re.match(r"BANK_(\d+)(?:_([LH]))?$", section)
+    if not b:
+        return "main"
+    if b.group(2):
+        return ("page", int(b.group(1)) * 2 + (b.group(2) == "H"))
+    return ("bank", int(b.group(1)))
+
+
+def read_sizes(path):
+    """Place -> [used bytes, [(bytes, names, file)]] from a z88dk map file.
+    The names of a section are its C names (with a leading _) and its public
+    labels; each has the bytes from its address to the next name's, the last
+    to the section's tail (__SECTION_tail). Names at one address are one entry.
+    Bytes before a section's first name are an entry with no name. A name
+    outside its section's head to tail, such as a z88dk stub that is an alias
+    of an address elsewhere, is left out, and so is a section with no name left.
+    Used bytes are the sections' tail minus head."""
+    names, bounds = {}, {}
+    for line in read_lines(path):
+        m = SIZE_LINE.match(line)
+        if not m:
+            continue
+        name, addr, kind, scope, section, src = m.groups()
+        section = section.strip()
+        if kind == "const":
+            b = re.match(r"__(\w+)_(head|tail)$", name)
+            if b:
+                bounds.setdefault(b.group(1), {})[b.group(2)] = int(addr, 16)
+            continue
+        if not section or not (name.startswith("_") or scope == "public"):
+            continue
+        src = re.sub(r":\d+$", "", src.strip())
+        names.setdefault(section, {}).setdefault(int(addr, 16), []).append((name, src))
+    places = {}
+    for section, by_addr in names.items():
+        head, tail = bounds.get(section, {}).get("head"), bounds.get(section, {}).get("tail")
+        if head is None or tail is None:
+            continue
+        addrs = sorted(a for a in by_addr if head <= a < tail)
+        if not addrs:
+            continue
+        place = places.setdefault(section_place(section), [0, []])
+        place[0] += tail - head
+        if addrs[0] > head:
+            place[1].append((addrs[0] - head, [], ""))
+        for i, a in enumerate(addrs):
+            end = addrs[i + 1] if i + 1 < len(addrs) else tail
+            here = by_addr[a]
+            shown = sorted(set(n[1:] if n.startswith("_") else n for n, _ in here))
+            files = [f for n, f in here if n.startswith("_")] or [f for _, f in here]
+            place[1].append((end - a, shown, files[0]))
+    return places
+
+
+@command("size", help="list the bytes each bank and page uses, and with a name every function and data in it "
+                      "(run make first)",
+         args=[(("places",), {"nargs": "*", "metavar": "NAME",
+                              "help": "a bank or page name from banks.mk, or main; lists its names, largest first"}),
+               (("--map",), {"dest": "maps", "action": "append", "metavar": "FILE",
+                             "help": "the link map to read; default every .map that sp.py audit reads"})])
+def cmd_size(args, out):
+    project = Project.find(args.directory or ".")
+    maps = find_maps(project, args.maps, "the sizes come from where the linker placed each name")
+    label = {"main": "main memory"}
+    for lname, _ in project.lists():
+        place = project.place(lname)
+        if place != "main":
+            label[place] = "%s %s (%d)" % (place[0], lname, place[1])
+    for lname in args.places:
+        if lname != "main" and lname not in dict(project.banks) and lname not in dict(project.pages):
+            raise SpError("%s: no bank or page of that name in banks.mk, and not main." % lname)
+    for map_path in maps:
+        if len(maps) > 1:
+            out.append("%s:" % os.path.relpath(map_path, project.root))
+        places = read_sizes(map_path)
+        order = sorted((p for p in places if p != "main"), key=lambda p: (p[0], p[1]))
+        if not args.places:
+            for place in order:
+                used = places[place][0]
+                out.append("%s: %d bytes, %d free"
+                           % (label.get(place, place_text(place)), used, PLACE_BYTES[place[0]] - used))
+            continue
+        for lname in args.places:
+            place = project.place(lname)
+            if place not in places:
+                out.append("%s: no names in this map" % label[place])
+                continue
+            used, entries = places[place]
+            if place == "main":
+                out.append("%s: %d bytes in sections with names" % (label[place], used))
+            else:
+                out.append("%s: %d bytes, %d free" % (label[place], used, PLACE_BYTES[place[0]] - used))
+            for size, shown, src in sorted(entries, key=lambda e: (-e[0], e[1])):
+                out.append("%7d  %s%s" % (size, ", ".join(shown) or "(no name)", "  " + src if src else ""))
 
 
 @command("check", help="run the framework's make check (compiles every library file)",
