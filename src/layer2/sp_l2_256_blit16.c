@@ -17,8 +17,10 @@ void sp_l2_256_blit16(uint8_t x, uint8_t y, const uint8_t *src) __naked __preser
     (void)y;
     (void)src;
 __asm
+#ifndef SP_L2_IRQ_ON
     EXTERN  _z80_get_int_state
     EXTERN  _z80_set_int_state_fastcall
+#endif
     ; Callee: the arguments come off the stack and the return address goes
     ; back where the last of them was.
     pop     bc                      ; BC = return address
@@ -27,9 +29,11 @@ __asm
     push    bc
     push    de
     push    hl
+#ifndef SP_L2_IRQ_ON
     call    _z80_get_int_state      ; L = interrupt state
     di
-#ifndef dotn
+#endif
+#ifndef SP_L2_MMU_METHOD
     ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
@@ -78,7 +82,11 @@ sp_l2_256_b16_end:
     ld      a,#0x10
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 #else
     ld      bc,#__IO_NEXTREG_REG
     ld      a,#0x50 + SP_L2_MMU_SLOT
@@ -138,7 +146,11 @@ sp_l2_256_b16_end:
     pop     hl                      ; H = slot page, L = interrupt state
     ld      a,h
     nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 #endif
     ; BC bytes of rows, 16 per row, from HL to DE.
 sp_l2_256_b16_rows:

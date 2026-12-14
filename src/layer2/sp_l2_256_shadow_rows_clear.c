@@ -3,7 +3,7 @@
 #include "layer2/layer2.h"
 #include "dma/dma.h"
 
-#ifdef dotn
+#ifdef SP_L2_MMU_METHOD
 #define SP_L2_ROWS_STEP  32         /* rows in one 8K page: one DMA fill per page */
 #else
 #define SP_L2_ROWS_STEP  64         /* rows in one 16K part: one DMA fill per part */
@@ -19,7 +19,7 @@ void sp_l2_256_shadow_rows_clear(uint8_t y, uint8_t h, uint8_t colour)
         return;
 
     /* Writes only: the DMA reads its fill byte from normal memory. */
-#ifdef dotn
+#ifdef SP_L2_MMU_METHOD
     SP_L2_BEGIN(0);
     /* Map the shadow buffer's pages (NextReg 0x13) in place of the shown ones. */
     sp_base = (uint8_t)((ZXN_READ_REG(REG_LAYER_2_SHADOW_RAM_BANK) & 0x7F) << 1);

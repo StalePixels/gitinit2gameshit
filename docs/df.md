@@ -404,8 +404,6 @@ The reader. `sp_df_call` runs it through `sp_far8`. It reads the request in `sp_
 
 Link it in an 8K CODE page of its own (`sp.py bank add NAME PAGE --page`, then `sp.py lib add sp_df_dispatch NAME`). `sp.py lib add` puts `sp_df_req` and `sp_nex_fd` in main memory: the doc of `sp_df_req` says it links there, and `sp_nex_fd.asm` is in `SECTION data_user`. In a dot command it adds the `sp_dot_data` functions in place of the `sp_nex_data` ones, and puts `sp_df_req` and `sp_dot_data_state` in main memory.
 
-The link prints `integer range` warnings for `sp_df_dispatch.c`, one for each place where zsdcc takes the high byte of the address of one of the reader's arrays as `address / 256`. z88dk links a CODE page's sections at an address above 0xFFFF that carries the bank number, so the quotient does not fit a byte. The linker keeps its low 8 bits, which are the high byte of the address at 0xC000 to 0xDFFF, so the code is right.
-
 **Returns** 0.
 
 **Changes** The file position, the stage, DIR, POOL and CHUNK pages. The NextReg selected at port 0x243B. MMU slots as in "MMU slots during a call".

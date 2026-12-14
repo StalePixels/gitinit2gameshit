@@ -19,6 +19,8 @@
 - `zxn.h`: `SP_IO_CTC_0`, the port of CTC channel 0 (0x183B), beside channels 1 and 2 ([docs/zxn.md](docs/zxn.md)).
 - New folder `sound`: a sample player. `sp_snd_play` plays 8-bit unsigned samples from a physical address to a DAC port with a timed zxnDMA transfer in burst mode, at the rate of the prescaler that `sp_snd_init` sets, so the CPU runs while a sample plays. `sp_snd_stop`, `sp_snd_pause` and `sp_snd_resume` stop it, and pause and resume it from the zxnDMA's byte counter; `sp_snd_pause` and `sp_snd_stop` leave the zxnDMA in its normal mode. `sp_snd_playing` tells whether a sample is playing. Needs core 3.03.03 ([docs/sound.md](docs/sound.md)).
 - `sp.py snd convert`: converts a WAV file into the sample player's format, 8-bit unsigned mono at a chosen rate, and prints the prescaler for that rate ([docs/tools.md](docs/tools.md#sppy-snd)).
+- `layer2`: the build define `SP_L2_IRQ_ON` leaves interrupts on while Layer 2 is mapped, for a program that must take interrupts during a long fill, blit or load. With it every build type uses the MMU method, a NEX too, and `SP_L2_MMU_SLOT` can be 2-7 in a NEX. The interrupt handler keeps the rules in [docs/layer2.md](docs/layer2.md#interrupts-on-sp_l2_irq_on). Without it the built code is the same.
+- `banks.mk` links every CODE page at 0xC000, the first half of a bank (`CRT_ORG_BANK_NN_L`) as well as the second, so z80asm no longer warns `integer range` where zsdcc takes the high byte of an address in a page. The `sp_upgrade.py` 0.2.0 step writes it, and removes the `zpragma.inc` lines that set the same origins ([docs/tools.md](docs/tools.md#pages)).
 
 ## 0.1.1 - 20261209
 

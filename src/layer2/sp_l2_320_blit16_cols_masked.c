@@ -16,9 +16,11 @@ void sp_l2_320_blit16_cols_masked(uint16_t x, uint8_t y, const uint8_t *src, uin
     (void)src;
     (void)transparent;
 __asm
+#ifndef SP_L2_IRQ_ON
     EXTERN  _z80_get_int_state
     EXTERN  _z80_set_int_state_fastcall
-#ifndef dotn
+#endif
+#ifndef SP_L2_MMU_METHOD
     ; Callee: the arguments come off the stack and the return address goes
     ; back where the last of them was.
     pop     bc                      ; BC = return address
@@ -34,8 +36,10 @@ __asm
     ld      ixh,a                   ; IXH = y
     ld      a,h
     ld      ixl,a                   ; IXL = low byte of src, until the loop
+#ifndef SP_L2_IRQ_ON
     call    _z80_get_int_state      ; L = interrupt state
     di
+#endif
     ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
@@ -108,7 +112,11 @@ sp_l2_cbm_next:
     ld      a,#0x10
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 #else
     ; Callee: the arguments come off the stack and the return address goes
     ; back where the last of them was.
@@ -125,8 +133,10 @@ sp_l2_cbm_next:
     ld      ixh,a                   ; IXH = y
     ld      a,h
     ld      ixl,a                   ; IXL = low byte of src, until the loop
+#ifndef SP_L2_IRQ_ON
     call    _z80_get_int_state      ; L = interrupt state
     di
+#endif
     ld      bc,#__IO_NEXTREG_REG
     ld      a,#0x50 + SP_L2_MMU_SLOT
     out     (c),a
@@ -209,7 +219,11 @@ sp_l2_cbm_next:
     pop     ix
     ld      a,h
     nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 #endif
 __endasm;
 }

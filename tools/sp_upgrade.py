@@ -839,8 +839,20 @@ def step_0_2_0(up):
     project = sp.Project(up.root)
     project.load()
     fw = project.framework()
-    # banks.mk: the bank rules compile the files that the new Makefile works out.
+    # banks.mk: the bank rules compile the files that the new Makefile works out,
+    # and every page, BANK_NN_L or BANK_NN_H, is linked at 0xC000.
     up.propose(sp.BANKS_MK, project.banks_mk_text())
+    # A zpragma.inc line that links a page at 0xC000 repeats what banks.mk sets.
+    pages = set(p for _, p in project.pages)
+
+    def same_as_banks_mk(m):
+        return int(m.group(1)) * 2 + (m.group(2) == "H") in pages
+
+    org = re.compile(r"[ \t]*#pragma[ \t]+(?:define|output)[ \t]+CRT_ORG_BANK_(\d+)_([LH])"
+                     r"[ \t]*=[ \t]*(?:0[xX]0*[cC]000|49152)[ \t]*(?:\r?\n|$)", re.M)
+    if os.path.isfile(os.path.join(up.root, "zpragma.inc")):
+        text = up.read("zpragma.inc")
+        up.propose("zpragma.inc", org.sub(lambda m: "" if same_as_banks_mk(m) else m.group(0), text))
     # Each line for the file of a library function that has a list becomes
     # that function's @ line. The list brings everything the function calls.
     by_path = {os.path.realpath(p): n for n, p in fw.files.items()}

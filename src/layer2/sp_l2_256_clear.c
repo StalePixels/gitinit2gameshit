@@ -3,7 +3,7 @@
 #include "layer2/layer2.h"
 #include "dma/dma.h"
 
-#ifdef dotn
+#ifdef SP_L2_MMU_METHOD
 #define SP_L2_CLEAR_STEP   1        /* one 8K page per DMA fill */
 #define SP_L2_CLEAR_BYTES  0x2000
 #else

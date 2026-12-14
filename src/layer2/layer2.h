@@ -4,18 +4,19 @@
  * How these functions reach Layer 2 memory
  * ----------------------------------------
  * There are two methods. The program chooses one when it compiles the
- * library: with -Ddotn (a dot command, -subtype=dotn) the MMU method,
- * without it (a NEX) the port method. Both always reach the active Layer 2,
- * whose first 16K bank is read from the hardware (NextReg 0x12), never the
- * shadow Layer 2.
+ * library: with -Ddotn (a dot command, -subtype=dotn) or -DSP_L2_IRQ_ON
+ * the MMU method, without both (a NEX) the port method. Both always reach
+ * the active Layer 2, whose first 16K bank is read from the hardware
+ * (NextReg 0x12), never the shadow Layer 2.
  *
  * Both methods:
  *   - save the interrupt state and disable interrupts while Layer 2 is
- *     mapped, then put the saved interrupt state back;
+ *     mapped, then put the saved interrupt state back, unless the program
+ *     defines SP_L2_IRQ_ON (see "Interrupts on" below);
  *   - put back what they changed (port 0x123B or the MMU slot) before they
  *     return.
  *
- * Port method (NEX, no dotn)
+ * Port method (NEX, no dotn, no SP_L2_IRQ_ON)
  * --------------------------
  * The functions use the Layer 2 memory mapping of port 0x123B and change
  * no MMU slot. Layer 2 is handled as 16K parts: part 0 is the bank in
@@ -40,37 +41,68 @@
  * Layer 2, whether MMU slots 0 and 1 hold ROM or RAM. So:
  *   - do not call these functions while DivMMC or Multiface memory is
  *     paged in;
- *   - the stack, every buffer passed to these functions, and the static
- *     data of the dma folder (used by the clear functions) must not lie in
- *     0x0000-0x3FFF;
+ *   - the stack, every buffer passed to these functions, the static data
+ *     of the dma folder (used by the clear functions) and the static data
+ *     of sp_l2_320_rect_fill_dma (the DMA reads the colour from it) must
+ *     not lie in 0x0000-0x3FFF;
  *   - the functions that map reads (the pixel_get functions, the 640
  *     pixel_put, pixel_put_clip, rect_fill with z88dk's memset, and
  *     blit16_masked, and the zx7_load and zx7_load_page functions with
  *     z88dk's dzx7_standard) must not be linked in 0x0000-0x3FFF;
  *   - no interrupt handler may change port 0x123B.
  *
- * MMU method (dot command, -Ddotn)
- * --------------------------------
+ * MMU method (dot command, -Ddotn; any build with -DSP_L2_IRQ_ON)
+ * ---------------------------------------------------------------
  * The functions map the 8K page of Layer 2 they need into MMU slot
  * SP_L2_MMU_SLOT and put the slot's previous page back before they return.
  * The page is 2 * (NextReg 0x12) plus the 8K page index inside Layer 2. It
  * is a physical page number from the hardware, so it is used as it is,
  * never looked up in a page table. SP_L2_MMU_SLOT is 2 (0x4000-0x5FFF)
- * unless the program defines it with -DSP_L2_MMU_SLOT=n; the build stops
- * for any value outside 2-5 (slots 0 and 1 are under DivMMC in a dot
- * command, slots 6 and 7 hold banked code). The zx7_load functions also
- * use the slot after it, so they stop the build when SP_L2_MMU_SLOT is
- * 5. This method is slower: an MMU write is needed every 8K instead of
- * every 16K, and the clear functions send twice as many DMA programs. It does not touch
- * port 0x123B.
+ * unless the program defines it with -DSP_L2_MMU_SLOT=n. In a dot command
+ * the build stops for any value outside 2-5 (slots 0 and 1 are under
+ * DivMMC in a dot command, slots 6 and 7 hold banked code). In a NEX with
+ * SP_L2_IRQ_ON it stops for any value outside 2-7 (DivMMC memory takes
+ * priority over slots 0 and 1). The zx7_load functions also use the slot
+ * after it, so they stop the build when SP_L2_MMU_SLOT is the highest
+ * value allowed: 5 in a dot command, 7 in a NEX. This method is slower:
+ * an MMU write is needed every 8K instead of every 16K, and the clear
+ * functions send twice as many DMA programs. It does not touch port
+ * 0x123B.
  *
  * Rules for the MMU method:
  *   - the stack, every buffer passed to these functions, the static data
- *     of the dma folder (used by the clear functions), and the code of
- *     these functions must not lie in the slot's 8K (for the zx7_load
+ *     of the dma folder (used by the clear functions) and of
+ *     sp_l2_320_rect_fill_dma, the column passed to sp_l2_320_col_fill_dma,
+ *     and the code of these functions and of sp_dma_fill, dzx7_standard
+ *     and memset must not lie in the slot's 8K (for the zx7_load
  *     functions, in the 16K of the slot and the one after it);
  *   - no interrupt handler may change that MMU slot;
  *   - NextReg 0x12 must hold a bank whose whole Layer 2 lies in RAM.
+ *
+ * Interrupts on (SP_L2_IRQ_ON)
+ * ----------------------------
+ * With -DSP_L2_IRQ_ON, every build type uses the MMU method, a NEX too:
+ * the port method maps Layer 2 over 0x0000-0x3FFF, where interrupt code
+ * can be. The functions then leave the interrupt state as it is: no di,
+ * and no save and restore of the interrupt state. The library must be
+ * compiled with the same SP_L2_IRQ_ON setting as the program. An interrupt
+ * can then come while Layer 2 is mapped, so in addition to the rules of
+ * the MMU method:
+ *   - the interrupt handler, its vector table, the code and data it uses,
+ *     and the stack must not lie in the slot (for the zx7_load functions,
+ *     in the slot and the one after it). The handler must not read or
+ *     write that memory;
+ *   - the interrupt handler must keep the NextReg selected at port 0x243B,
+ *     as sp_irq_isr does: the functions select NextRegs there to read them;
+ *   - the functions that program the zxnDMA (the clear functions through
+ *     sp_dma_fill, sp_l2_256_shadow_rows_clear, and the _dma functions)
+ *     send their program in parts; the interrupt handler must not use the
+ *     zxnDMA.
+ * sp_dma_fill, which the clear functions and sp_l2_256_shadow_rows_clear
+ * call, still disables interrupts for each fill. In continuous mode the
+ * zxnDMA holds the CPU until each transfer ends, so an interrupt waits for
+ * the end of the current DMA transfer: one 8K page for a clear function,
+ * one row or column for a _dma function.
  *
  * Memory order of the modes
  * -------------------------
@@ -141,12 +173,23 @@
 #define SP_L2_PORT_READ_ENABLE    0x04   /* map Layer 2 for memory reads */
 #define SP_L2_PORT_OFFSET_SELECT  0x10   /* this write sets the 16K bank offset */
 
-#ifdef dotn
+/* SP_L2_MMU_METHOD: defined when the functions use the MMU method. */
+#if defined(dotn) || defined(SP_L2_IRQ_ON)
+#define SP_L2_MMU_METHOD
+#endif
+
+#ifdef SP_L2_MMU_METHOD
 #ifndef SP_L2_MMU_SLOT
 #define SP_L2_MMU_SLOT  2
 #endif
+#ifdef dotn
 #if SP_L2_MMU_SLOT < 2 || SP_L2_MMU_SLOT > 5
 #error "SP_L2_MMU_SLOT must be 2, 3, 4 or 5: slots 0 and 1 are under DivMMC in a dot command, and slots 6 and 7 hold banked code"
+#endif
+#else
+#if SP_L2_MMU_SLOT < 2 || SP_L2_MMU_SLOT > 7
+#error "SP_L2_MMU_SLOT must be 2 to 7 in a NEX with SP_L2_IRQ_ON: DivMMC memory takes priority over slots 0 and 1"
+#endif
 #endif
 #endif
 
@@ -163,7 +206,7 @@
 #include <z80.h>
 #include <intrinsic.h>
 
-#ifdef dotn
+#ifdef SP_L2_MMU_METHOD
 
 #if SP_L2_MMU_SLOT == 2
 #define SP_L2_MMU_REG  REG_MMU2
@@ -171,16 +214,29 @@
 #define SP_L2_MMU_REG  REG_MMU3
 #elif SP_L2_MMU_SLOT == 4
 #define SP_L2_MMU_REG  REG_MMU4
-#else
+#elif SP_L2_MMU_SLOT == 5
 #define SP_L2_MMU_REG  REG_MMU5
+#elif SP_L2_MMU_SLOT == 6
+#define SP_L2_MMU_REG  REG_MMU6
+#else
+#define SP_L2_MMU_REG  REG_MMU7
 #endif
 #define SP_L2_WINDOW  ((uint16_t)SP_L2_MMU_SLOT << 13)
 
+/* SP_L2_INTS_OFF and SP_L2_INTS_BACK are statements with their own
+ * semicolons, and empty with SP_L2_IRQ_ON. */
+#ifdef SP_L2_IRQ_ON
+#define SP_L2_STATE  uint8_t sp_saved; uint8_t sp_cur; uint8_t sp_base
+#define SP_L2_INTS_OFF
+#define SP_L2_INTS_BACK
+#else
 #define SP_L2_STATE  uint8_t sp_ints; uint8_t sp_saved; uint8_t sp_cur; uint8_t sp_base
+#define SP_L2_INTS_OFF   sp_ints = z80_get_int_state(); intrinsic_di();
+#define SP_L2_INTS_BACK  z80_set_int_state(sp_ints);
+#endif
 
 #define SP_L2_BEGIN(flags) do { \
-        sp_ints = z80_get_int_state(); \
-        intrinsic_di(); \
+        SP_L2_INTS_OFF \
         sp_saved = ZXN_READ_REG(SP_L2_MMU_REG); \
         sp_base = (uint8_t)((ZXN_READ_REG(REG_LAYER_2_RAM_BANK) & 0x7F) << 1); \
         sp_cur = 0xFF; \
@@ -198,7 +254,7 @@
 
 #define SP_L2_END() do { \
         ZXN_NEXTREGA(SP_L2_MMU_REG, sp_saved); \
-        z80_set_int_state(sp_ints); \
+        SP_L2_INTS_BACK \
     } while (0)
 
 #else /* port method */
@@ -231,7 +287,7 @@
         z80_set_int_state(sp_ints); \
     } while (0)
 
-#endif /* dotn */
+#endif /* SP_L2_MMU_METHOD */
 #endif /* SP_L2_INTERNAL */
 
 /*
@@ -293,10 +349,10 @@ uint8_t sp_l2_clip_set(uint16_t x1, uint16_t x2, uint8_t y1, uint8_t y2);
  * Fills all of the active Layer 2 with one colour, with the DMA. It reads
  * the resolution from NextReg 0x70: three 16K parts for 256x192, five for
  * 320x256 and 640x256, one 16K DMA fill per part with the port method and
- * one 8K fill per page with dotn. For 640x256 a byte holds two pixels, so the caller
+ * one 8K fill per page with the MMU method. For 640x256 a byte holds two pixels, so the caller
  * passes the byte to repeat (both pixels).
  * colour: the byte written to every byte of Layer 2.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: sp_dma_fill.
  */
 void sp_l2_clear(uint8_t colour);
@@ -317,7 +373,7 @@ void sp_l2_256_clip_set(uint8_t x1, uint8_t x2, uint8_t y1, uint8_t y2);
  * As sp_l2_clear, for 256x192 mode, without reading NextReg 0x70: fills
  * the three 16K parts of the active Layer 2.
  * colour: the byte written to every byte of those parts.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: sp_dma_fill.
  */
 void sp_l2_256_clear(uint8_t colour);
@@ -340,7 +396,7 @@ void sp_l2_320_clip_set(uint16_t x1, uint16_t x2, uint8_t y1, uint8_t y2);
  * As sp_l2_clear, for 320x256 mode, without reading NextReg 0x70: fills
  * the five 16K parts of the active Layer 2.
  * colour: the byte written to every byte of those parts.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: sp_dma_fill.
  */
 void sp_l2_320_clear(uint8_t colour);
@@ -364,7 +420,7 @@ void sp_l2_640_clip_set(uint16_t x1, uint16_t x2, uint8_t y1, uint8_t y2);
  * the five 16K parts of the active Layer 2. A byte holds two pixels, so
  * the caller passes the byte to repeat.
  * colour: the byte written to every byte of those parts.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: sp_dma_fill.
  */
 void sp_l2_640_clear(uint8_t colour);
@@ -375,7 +431,7 @@ void sp_l2_640_clear(uint8_t colour);
  * keeps it on the screen.
  * x: 0-255, y: 0-191; values outside these are not handled.
  * colour: palette index.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_256_pixel_put(int16_t x, int16_t y, uint8_t colour);
@@ -386,7 +442,7 @@ void sp_l2_256_pixel_put(int16_t x, int16_t y, uint8_t colour);
  * nothing for a pixel off the screen. Pass it to the draw functions for a
  * shape that can leave the screen.
  * x, y: any value; 0-255 and 0-191 are on the screen.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_256_pixel_put_clip(int16_t x, int16_t y, uint8_t colour);
@@ -398,7 +454,7 @@ void sp_l2_256_pixel_put_clip(int16_t x, int16_t y, uint8_t colour);
  * Checks no argument: with y 192-255 it reads the 16K bank after Layer 2.
  * Returns the palette index 0-255.
  * Maps Layer 2 for reads: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 int16_t sp_l2_256_pixel_get(uint8_t x, uint8_t y);
@@ -418,7 +474,7 @@ int16_t sp_l2_256_pixel_get(uint8_t x, uint8_t y);
  * Rows go to Layer 2 with a loop that only writes. The port method selects
  * the 16K part once, and again at each 64-row boundary; the MMU method maps
  * the 8K page once, and again at each 32-row boundary.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_256_rect_fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t colour);
@@ -433,7 +489,7 @@ void sp_l2_256_rect_fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t col
  * src: 256 bytes, one byte per pixel, row by row: byte r*16 + c is the
  *   pixel in row r, column c (the 8-bit sprite pattern order).
  * transparent: the source value that is not drawn.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_256_blit16_masked(uint8_t x, uint8_t y, const uint8_t *src, uint8_t transparent);
@@ -447,8 +503,9 @@ void sp_l2_256_blit16_masked(uint8_t x, uint8_t y, const uint8_t *src, uint8_t t
  *   handled.
  * src: 256 bytes, one byte per pixel, row by row, as for
  *   sp_l2_256_blit16_masked.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
- * Calls: none (z88dk's z80_get_int_state and z80_set_int_state).
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
  */
 void sp_l2_256_blit16(uint8_t x, uint8_t y, const uint8_t *src) __preserves_regs(iyl,iyh) __z88dk_callee;
 
@@ -462,8 +519,9 @@ void sp_l2_256_blit16(uint8_t x, uint8_t y, const uint8_t *src) __preserves_regs
  * In hardware IM2 mode, the DMA interrupt enables (NextRegs 0xCC-0xCE)
  * must be 0: a DMA that gives the bus back to the CPU for an interrupt
  * would receive the next row while it still copies the current one.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
- * Calls: none (z88dk's z80_get_int_state and z80_set_int_state).
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
  */
 void sp_l2_256_blit16_dma(uint8_t x, uint8_t y, const uint8_t *src) __preserves_regs(iyl,iyh) __z88dk_callee;
 
@@ -471,8 +529,9 @@ void sp_l2_256_blit16_dma(uint8_t x, uint8_t y, const uint8_t *src) __preserves_
  * sp_l2_256_blit16_dma_lg
  * sp_l2_256_blit16_dma with its 16 rows written out in the code: the same
  * arguments, pixels, DMA program and rules, faster and larger.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
- * Calls: none (z88dk's z80_get_int_state and z80_set_int_state).
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
  */
 void sp_l2_256_blit16_dma_lg(uint8_t x, uint8_t y, const uint8_t *src) __preserves_regs(iyl,iyh) __z88dk_callee;
 
@@ -482,7 +541,7 @@ void sp_l2_256_blit16_dma_lg(uint8_t x, uint8_t y, const uint8_t *src) __preserv
  * keeps it on the screen.
  * x: 0-319, y: 0-255; values outside these are not handled.
  * colour: palette index.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_pixel_put(int16_t x, int16_t y, uint8_t colour);
@@ -493,7 +552,7 @@ void sp_l2_320_pixel_put(int16_t x, int16_t y, uint8_t colour);
  * nothing for a pixel off the screen. Pass it to the draw functions for a
  * shape that can leave the screen.
  * x, y: any value; 0-319 and 0-255 are on the screen.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_pixel_put_clip(int16_t x, int16_t y, uint8_t colour);
@@ -505,7 +564,7 @@ void sp_l2_320_pixel_put_clip(int16_t x, int16_t y, uint8_t colour);
  * Checks no argument: with x over 319 it reads memory outside Layer 2.
  * Returns the palette index 0-255.
  * Maps Layer 2 for reads: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 int16_t sp_l2_320_pixel_get(uint16_t x, uint8_t y);
@@ -521,7 +580,7 @@ int16_t sp_l2_320_pixel_get(uint16_t x, uint8_t y);
  * colour: palette index.
  * Out of range: with y + h over 256 a column goes on at the top of the
  * next column. Columns past 319 are written to the memory after Layer 2.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_rect_fill(uint16_t x, uint8_t y, uint16_t w, uint8_t h, uint8_t colour);
@@ -534,7 +593,7 @@ void sp_l2_320_rect_fill(uint16_t x, uint8_t y, uint16_t w, uint8_t h, uint8_t c
  * disabled with this function's program in its registers.
  * In hardware IM2 mode, the DMA interrupt enables (NextRegs 0xCC-0xCE)
  * must be 0.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_rect_fill_dma(uint16_t x, uint8_t y, uint16_t w, uint8_t h, uint8_t colour);
@@ -544,10 +603,10 @@ void sp_l2_320_rect_fill_dma(uint16_t x, uint8_t y, uint16_t w, uint8_t h, uint8
  * Writes the same column of h bytes, col, into each of the w columns of a
  * rectangle in 320x256 mode, with the zxnDMA: byte i of col goes to row
  * y + i. One DMA copy a column, as sp_l2_320_rect_fill_dma, with the same
- * rules, and col must not be in 0x0000-0x3FFF (nor, with dotn, in slot
+ * rules, and col must not be in 0x0000-0x3FFF (nor, with the MMU method, in slot
  * SP_L2_MMU_SLOT). It leaves the DMA disabled with this function's program
  * in its registers.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_col_fill_dma(uint16_t x, uint8_t y, uint16_t w, uint8_t h, const uint8_t *col);
@@ -563,7 +622,7 @@ void sp_l2_320_col_fill_dma(uint16_t x, uint8_t y, uint16_t w, uint8_t h, const 
  *   pixel in row r, column c (the 8-bit sprite pattern order; the same
  *   layout as sp_l2_256_blit16_masked).
  * transparent: the source value that is not drawn.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_blit16_masked(uint16_t x, uint8_t y, const uint8_t *src, uint8_t transparent);
@@ -576,7 +635,7 @@ void sp_l2_320_blit16_masked(uint16_t x, uint8_t y, const uint8_t *src, uint8_t 
  *   With SP_L2_FLIP_X, screen column c shows source column 15 - c; with
  *   SP_L2_FLIP_Y, screen row r shows source row 15 - r. 0 draws the same
  *   as sp_l2_320_blit16_masked.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_320_blit16_masked_flip(uint16_t x, uint8_t y, const uint8_t *src, uint8_t transparent, uint8_t flip);
@@ -611,8 +670,9 @@ void sp_l2_320_blocks16_to_cols(uint8_t *dst, const uint8_t *src, uint8_t count)
  *   handled.
  * src: 256 bytes; byte c*16 + r is the pixel in row r, column c.
  * transparent: the source value that is not drawn.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
- * Calls: none (z88dk's z80_get_int_state and z80_set_int_state).
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
  */
 void sp_l2_320_blit16_cols_masked(uint16_t x, uint8_t y, const uint8_t *src, uint8_t transparent) __preserves_regs(iyl,iyh) __z88dk_callee;
 
@@ -622,8 +682,9 @@ void sp_l2_320_blit16_cols_masked(uint16_t x, uint8_t y, const uint8_t *src, uin
  * the 256 source bytes are read from the last to the first (Z80N LDDX),
  * so screen column c, row r shows source column 15 - c, row 15 - r.
  * x: 0-304, y: 0-240. Not checked or clipped.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
- * Calls: none (z88dk's z80_get_int_state and z80_set_int_state).
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
  */
 void sp_l2_320_blit16_cols_masked_180(uint16_t x, uint8_t y, const uint8_t *src, uint8_t transparent) __preserves_regs(iyl,iyh) __z88dk_callee;
 
@@ -641,8 +702,9 @@ void sp_l2_320_blit16_cols_masked_180(uint16_t x, uint8_t y, const uint8_t *src,
  * In hardware IM2 mode, the DMA interrupt enables (NextRegs 0xCC-0xCE)
  * must be 0: a DMA that gives the bus back to the CPU for an interrupt
  * would receive the next column while it still copies the current one.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
- * Calls: none (z88dk's z80_get_int_state and z80_set_int_state).
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
  */
 void sp_l2_320_blit16_dma(uint16_t x, uint8_t y, const uint8_t *src) __preserves_regs(iyl,iyh) __z88dk_callee;
 
@@ -654,7 +716,7 @@ void sp_l2_320_blit16_dma(uint16_t x, uint8_t y, const uint8_t *src) __preserves
  * x: 0-639, y: 0-255; values outside these are not handled.
  * colour: 0-15; higher bits are ignored.
  * Maps Layer 2 for reads and writes: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_640_pixel_put(int16_t x, int16_t y, uint8_t colour);
@@ -666,7 +728,7 @@ void sp_l2_640_pixel_put(int16_t x, int16_t y, uint8_t colour);
  * shape that can leave the screen.
  * x, y: any value; 0-639 and 0-255 are on the screen.
  * Maps Layer 2 for reads and writes: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_640_pixel_put_clip(int16_t x, int16_t y, uint8_t colour);
@@ -678,7 +740,7 @@ void sp_l2_640_pixel_put_clip(int16_t x, int16_t y, uint8_t colour);
  * Checks no argument: with x over 639 it reads memory outside Layer 2.
  * Returns the pixel value 0-15.
  * Maps Layer 2 for reads: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 int16_t sp_l2_640_pixel_get(uint16_t x, uint8_t y);
@@ -696,7 +758,7 @@ int16_t sp_l2_640_pixel_get(uint16_t x, uint8_t y);
  * Out of range: with y + h over 256 a byte column goes on at the top of
  * the next one. Columns past 639 are written to the memory after Layer 2.
  * Maps Layer 2 for reads and writes: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_640_rect_fill(uint16_t x, uint8_t y, uint16_t w, uint8_t h, uint8_t colour);
@@ -714,7 +776,7 @@ void sp_l2_640_rect_fill(uint16_t x, uint8_t y, uint16_t w, uint8_t h, uint8_t c
  * transparent: the source value 0-15 that is not drawn; higher bits are
  *   ignored.
  * Maps Layer 2 for reads and writes: see the rules above.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none.
  */
 void sp_l2_640_blit16_masked(uint16_t x, uint8_t y, const uint8_t *src, uint8_t transparent);
@@ -724,9 +786,9 @@ void sp_l2_640_blit16_masked(uint16_t x, uint8_t y, const uint8_t *src, uint8_t 
  * Decompresses one zx7 stream into one 16K part of the active Layer 2,
  * from its first byte, with z88dk's dzx7_standard. zx7 copies repeated
  * runs from its own output, so the whole 16K is mapped for reads and
- * writes: with the port method at 0x0000-0x3FFF, with dotn in
+ * writes: with the port method at 0x0000-0x3FFF, with the MMU method in
  * SP_L2_MMU_SLOT and the slot after it (the build stops if
- * SP_L2_MMU_SLOT is 5).
+ * SP_L2_MMU_SLOT is 5 in a dot command or 7 in a NEX with SP_L2_IRQ_ON).
  * part: 0-2 in 256x192 mode, 0-4 in 320x256 and 640x256 modes (read from
  *   NextReg 0x70).
  * src: the compressed stream. It must not lie in the mapped 16K, and it
@@ -736,7 +798,7 @@ void sp_l2_640_blit16_masked(uint16_t x, uint8_t y, const uint8_t *src, uint8_t 
  * range.
  * dzx7_standard runs while the 16K is mapped, so it must not be linked
  * there either.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT and the
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT and the
  * slot after it, both restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
@@ -747,7 +809,7 @@ uint8_t sp_l2_zx7_load(uint8_t part, const void *src);
  * Decompresses one zx7 stream into one 8K page of the active Layer 2,
  * from its first byte, with z88dk's dzx7_standard. Reads and writes are
  * mapped: with the port method the page's 16K part at 0x0000-0x3FFF (an
- * odd page is at 0x2000), with dotn the page in SP_L2_MMU_SLOT.
+ * odd page is at 0x2000), with the MMU method the page in SP_L2_MMU_SLOT.
  * page: 0-5 in 256x192 mode, 0-9 in 320x256 and 640x256 modes (read from
  *   NextReg 0x70).
  * src: the compressed stream. It must not lie in the mapped memory, and it
@@ -757,7 +819,7 @@ uint8_t sp_l2_zx7_load(uint8_t part, const void *src);
  * range.
  * dzx7_standard runs while Layer 2 is mapped, so it must not be linked
  * there either.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
 uint8_t sp_l2_zx7_load_page(uint8_t page, const void *src);
@@ -765,9 +827,10 @@ uint8_t sp_l2_zx7_load_page(uint8_t page, const void *src);
 /*
  * sp_l2_256_zx7_load
  * As sp_l2_zx7_load, for 256x192 mode, without reading NextReg 0x70.
- * part: 0-2. The build stops with dotn if SP_L2_MMU_SLOT is 5.
+ * part: 0-2. The build stops if SP_L2_MMU_SLOT is 5 in a dot command
+ * or 7 in a NEX with SP_L2_IRQ_ON.
  * part is not checked: values outside 0-2 are not handled.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT and the
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT and the
  * slot after it, both restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
@@ -778,7 +841,7 @@ void sp_l2_256_zx7_load(uint8_t part, const void *src);
  * As sp_l2_zx7_load_page, for 256x192 mode, without reading NextReg 0x70.
  * page: 0-5.
  * page is not checked: values outside 0-5 are not handled.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
 void sp_l2_256_zx7_load_page(uint8_t page, const void *src);
@@ -786,9 +849,10 @@ void sp_l2_256_zx7_load_page(uint8_t page, const void *src);
 /*
  * sp_l2_320_zx7_load
  * As sp_l2_zx7_load, for 320x256 mode, without reading NextReg 0x70.
- * part: 0-4. The build stops with dotn if SP_L2_MMU_SLOT is 5.
+ * part: 0-4. The build stops if SP_L2_MMU_SLOT is 5 in a dot command
+ * or 7 in a NEX with SP_L2_IRQ_ON.
  * part is not checked: values outside 0-4 are not handled.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT and the
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT and the
  * slot after it, both restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
@@ -799,7 +863,7 @@ void sp_l2_320_zx7_load(uint8_t part, const void *src);
  * As sp_l2_zx7_load_page, for 320x256 mode, without reading NextReg 0x70.
  * page: 0-9.
  * page is not checked: values outside 0-9 are not handled.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
 void sp_l2_320_zx7_load_page(uint8_t page, const void *src);
@@ -807,9 +871,10 @@ void sp_l2_320_zx7_load_page(uint8_t page, const void *src);
 /*
  * sp_l2_640_zx7_load
  * As sp_l2_zx7_load, for 640x256 mode, without reading NextReg 0x70.
- * part: 0-4. The build stops with dotn if SP_L2_MMU_SLOT is 5.
+ * part: 0-4. The build stops if SP_L2_MMU_SLOT is 5 in a dot command
+ * or 7 in a NEX with SP_L2_IRQ_ON.
  * part is not checked: values outside 0-4 are not handled.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT and the
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT and the
  * slot after it, both restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
@@ -820,7 +885,7 @@ void sp_l2_640_zx7_load(uint8_t part, const void *src);
  * As sp_l2_zx7_load_page, for 640x256 mode, without reading NextReg 0x70.
  * page: 0-9.
  * page is not checked: values outside 0-9 are not handled.
- * MMU: none with the port method; with dotn, SP_L2_MMU_SLOT, restored.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
  * Calls: none (dzx7_standard is z88dk's).
  */
 void sp_l2_640_zx7_load_page(uint8_t page, const void *src);

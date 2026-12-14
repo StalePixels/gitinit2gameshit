@@ -402,9 +402,12 @@ class Project:
         return max(DOTN_MIN_LAST_PAGE, top)
 
     def pragmas(self):
-        """The extra zcc options in SP_PRAGMAS. The linker places BANK_NN_H at
-        0xE000; an odd page's code runs at 0xC000 (sp_far8 maps it in MMU6),
-        so its section is moved there."""
+        """The extra zcc options in SP_PRAGMAS. A page's code runs at 0xC000
+        (sp_far8 maps it in MMU6), so its section, BANK_NN_L or BANK_NN_H, is
+        linked there. The linker places BANK_NN_H at 0xE000, and both halves
+        at an origin with the page number in bits 16-23, where zsdcc's
+        (_a)/256 for the high byte of an address in the page makes z80asm
+        warn "integer range"."""
         out = []
         if self.core:
             major, minor, sub = self.core
@@ -415,8 +418,7 @@ class Project:
         if self.type == "dotn":
             out.append("-pragma-define:DOTN_LAST_PAGE=%d" % self.dotn_last_page())
         for _, p in sorted(self.pages, key=lambda x: x[1]):
-            if p & 1:
-                out.append("-pragma-define:CRT_ORG_BANK_%d_H=0xC000" % (p >> 1))
+            out.append("-pragma-define:CRT_ORG_BANK_%d_%s=0xC000" % (p >> 1, "H" if p & 1 else "L"))
         return " ".join(out)
 
     def save(self):
@@ -443,8 +445,8 @@ class Project:
         out.append("\n")
         if self.type == "dotn":
             out.append("# The dot command's page table covers every page up to the highest page of a bank or page.\n")
-        if any(p & 1 for _, p in self.pages):
-            out.append("# An odd page is linked at 0xC000, where sp_far8 runs it, not at 0xE000.\n")
+        if self.pages:
+            out.append("# Each page is linked at 0xC000, where sp_far8 runs it.\n")
         out.append(("SP_PRAGMAS := %s" % self.pragmas()).rstrip() + "\n")
         out.append("\n")
         out.append("# Output settings for the bank rules; the Makefile sets them (make V=1 prints full commands).\n")

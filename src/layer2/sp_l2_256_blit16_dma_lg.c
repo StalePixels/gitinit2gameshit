@@ -21,8 +21,10 @@ void sp_l2_256_blit16_dma_lg(uint8_t x, uint8_t y, const uint8_t *src) __naked _
     (void)y;
     (void)src;
 __asm
+#ifndef SP_L2_IRQ_ON
     EXTERN  _z80_get_int_state
     EXTERN  _z80_set_int_state_fastcall
+#endif
     ; Callee: the arguments come off the stack and the return address goes
     ; back where the last of them was.
     pop     bc                      ; BC = return address
@@ -31,14 +33,16 @@ __asm
     push    bc
     push    de
     push    hl
+#ifndef SP_L2_IRQ_ON
     call    _z80_get_int_state      ; L = interrupt state
     di
+#endif
     push    hl
     ld      hl,#sp_l2_256_b16dl_prog
     ld      bc,#0x0A00 | __IO_DMA   ; 10 bytes to port 0x6B
     otir                            ; the fixed program
     pop     hl
-#ifndef dotn
+#ifndef SP_L2_MMU_METHOD
     ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
@@ -77,7 +81,11 @@ sp_l2_256_b16dl_end:
     ld      a,#0x10
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 sp_l2_256_b16dl_two:
     inc     a                       ; A = rows in the next part, 1-15: the first row of this run
     push    bc                      ; B = the write for the next part
@@ -142,7 +150,11 @@ sp_l2_256_b16dl_end:
     pop     hl                      ; H = slot page, L = interrupt state
     ld      a,h
     nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 sp_l2_256_b16dl_two:
     inc     a                       ; A = rows in the next page, 1-15: the first row of this run
     push    bc                      ; B = the next page

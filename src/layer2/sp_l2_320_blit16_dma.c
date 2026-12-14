@@ -29,8 +29,10 @@ void sp_l2_320_blit16_dma(uint16_t x, uint8_t y, const uint8_t *src) __naked __p
     (void)y;
     (void)src;
 __asm
+#ifndef SP_L2_IRQ_ON
     EXTERN  _z80_get_int_state
     EXTERN  _z80_set_int_state_fastcall
+#endif
     ; Callee: the arguments come off the stack and the return address goes
     ; back where the last of them was. The arguments are 5 bytes: the last
     ; pop takes the byte before the high byte of src as well.
@@ -44,8 +46,10 @@ __asm
     push    af
     push    hl
     push    de
+#ifndef SP_L2_IRQ_ON
     call    _z80_get_int_state      ; L = interrupt state
     di
+#endif
     push    hl
     ld      hl,#sp_l2_320_b16d_prog
     ld      bc,#0x0A00 | __IO_DMA   ; 10 bytes to port 0x6B
@@ -57,7 +61,7 @@ __asm
     out     (c),a
     ld      a,ixl
     out     (c),a                   ; port B address low byte = y
-#ifndef dotn
+#ifndef SP_L2_MMU_METHOD
     ld      bc,#__IO_LAYER_2_CONFIG
     in      a,(c)
     and     a,#0xCF
@@ -115,7 +119,11 @@ sp_l2_320_b16d_end:
     out     (c),a                   ; 16K bank offset back to 0
     out     (c),h                   ; port 0x123B back
     pop     ix
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 #else
     ld      bc,#__IO_NEXTREG_REG
     ld      a,#0x50 + SP_L2_MMU_SLOT
@@ -183,7 +191,11 @@ sp_l2_320_b16d_end:
     ld      a,h
     nextreg __REG_MMU0 + SP_L2_MMU_SLOT,a ; the slot page back
     pop     ix
+#ifdef SP_L2_IRQ_ON
+    ret
+#else
     jp      _z80_set_int_state_fastcall
+#endif
 #endif
     ; IXL columns, from HL to column D of the screen, row y. C = 0x6B.
 sp_l2_320_b16d_cols:

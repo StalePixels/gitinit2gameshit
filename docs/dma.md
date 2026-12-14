@@ -23,7 +23,7 @@ Each function checks only that `len` is not 0, and returns `SP_DMA_EINVAL` witho
 - Interrupts are disabled while the program is sent, the transfer runs and the function waits for the end of the block. The saved interrupt state is then restored.
 - Addresses are 16-bit CPU addresses. The DMA's memory accesses are decoded in the same way as the CPU's. The DMA therefore sees memory as the MMU slots, DivMMC and the port 0x123B Layer 2 mapping show it at the time of the call.
 - No function changes an MMU slot.
-- `sp_dma_fill` keeps its fill value in a static byte. When `sp_l2_clear` or a per-mode clear function of the `layer2` folder (`sp_l2_256_clear`, `sp_l2_320_clear`, `sp_l2_640_clear`) calls it, that byte must not be in the memory where Layer 2 is mapped. That is 0x0000-0x3FFF for a NEX, and the 8K of MMU slot `SP_L2_MMU_SLOT` for a dot command built with `-Ddotn`. See the `layer2` docs.
+- `sp_dma_fill` keeps its fill value in a static byte. When `sp_l2_clear` or a per-mode clear function of the `layer2` folder (`sp_l2_256_clear`, `sp_l2_320_clear`, `sp_l2_640_clear`) calls it, that byte must not be in the memory where Layer 2 is mapped. That is 0x0000-0x3FFF for a NEX, and the 8K of MMU slot `SP_L2_MMU_SLOT` for a dot command built with `-Ddotn` or any build with `-DSP_L2_IRQ_ON`. See the `layer2` docs.
 
 Return values: `SP_DMA_OK` (0) and `SP_DMA_EINVAL` (1, an argument is out of range).
 

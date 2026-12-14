@@ -61,7 +61,7 @@ A page is an 8K CODE page: one half of a 16K bank, with its own `.lst`. Its code
 
 Page numbers are 8K page numbers: page `2n` is the first half of 16K bank `n` and page `2n + 1` the second. Both halves of one bank can be pages, each with its own code. In a dot command, as for banks, `sp_far8` finds the real page in `_z_page_table`.
 
-How z88dk places a page: the first half of bank `NN` is the section `BANK_NN_L` and the second half `BANK_NN_H`. z88dk links `BANK_NN_L` at 0xC000 and `BANK_NN_H` at 0xE000 by default (`CRT_ORG_BANK_NN_L` and `CRT_ORG_BANK_NN_H` in the zxn target's `zxn_rules.inc`). For a page in the second half, `banks.mk` sets `CRT_ORG_BANK_NN_H` to 0xC000, so that its code runs where `sp_far8` maps it. z88dk's `appmake` puts each section in its half of the bank by section name, whatever its link address, and stops the link with `Error: Section BANK_NN_H exceeds 8k boundary by N bytes` (or `BANK_NN_L`) when a page holds more than 8K.
+How z88dk places a page: the first half of bank `NN` is the section `BANK_NN_L` and the second half `BANK_NN_H`. By default z88dk links `BANK_NN_L` at 0xC000 and `BANK_NN_H` at 0xE000, with the page number in bits 16-23 of the address (`CRT_ORG_BANK_NN_L` and `CRT_ORG_BANK_NN_H` in the zxn target's `zxn_rules.inc`). Where zsdcc takes the high byte of an address in such a section as `address / 256`, z80asm warns `integer range`. For every page, `banks.mk` sets the section's origin, `CRT_ORG_BANK_NN_L` or `CRT_ORG_BANK_NN_H`, to 0xC000: the page's code runs where `sp_far8` maps it, and its addresses fit 16 bits. z88dk's `appmake` puts each section in its half of the bank by section name, whatever its link address, and stops the link with `Error: Section BANK_NN_H exceeds 8k boundary by N bytes` (or `BANK_NN_L`) when a page holds more than 8K.
 
 ### What banks.mk holds
 
@@ -84,13 +84,15 @@ For each bank there is a rule that compiles the files in `SP_SRCS_NAME` ([File l
 
 `banks.mk` starts with a check that the `Makefile` has the file list code. With a `Makefile` from before framework 0.2.0, `make` stops with `banks.mk needs the Makefile of framework 0.2.0 or later`. Run [`sp_upgrade.py`](#sp_upgradepy).
 
-For each page in the second half of a bank, `SP_PRAGMAS` sets `CRT_ORG_BANK_NN_H` to 0xC000 (see [Pages](#pages)).
+For each page, `SP_PRAGMAS` sets `CRT_ORG_BANK_NN_L` or `CRT_ORG_BANK_NN_H` to 0xC000 (see [Pages](#pages)). A project's `zpragma.inc` needs no line for these origins.
 
 With `SP_CORE`, `SP_PRAGMAS` also defines `SP_CORE_REQUIRED` for the compiler and, in a NEX, sets z88dk's `CRT_CORE_VERSION` for the NEX header (see [sp.py core set](#sppy-core-set)). Without it, neither is set.
 
 For a dot command, `SP_PRAGMAS` also sets z88dk's `DOTN_LAST_PAGE` to the highest 8K page of a bank (`2 * bank + 1`) or a page, and to at least 11. The dot command's page table has one entry for each page up to that one.
 
 The bank rules use names that the `Makefile` defines: `CC`, `CFLAGS`, `TMP_DIR`, `DEPS`, the `dirs` target, the file list functions and `SP_SRCS_NAME`, and `Q` and `SAY` for the output (`banks.mk` gives these two defaults). A `Makefile` that you write yourself must define them too. It must define the file list functions and `DEPS` before `include banks.mk`, because make expands a rule's prerequisites when it reads the rule: names defined later are empty there, and a changed file does not rebuild its bank. `SP_SRCS_NAME` comes after `include banks.mk`, because it needs the bank names. `DEPS` also names the framework's headers through `SP_LIB`, which `banks.mk` sets, so it is defined with `=`, not `:=`, and a change to a framework header compiles every bank again.
+
+`sp.py` writes all of `banks.mk` each time it changes it: `new`, `bank add`, `bank remove`, `asset add`, `asset remove`, `core set` and `core clear`. `lib add` and `lib remove` do not write it. After an update of the framework, any of these commands writes `banks.mk` as that framework makes it, for example `sp.py core set` with the project's own core version, or `sp.py core clear` in a project without one. `sp_upgrade.py` runs each step once, so it does not write `banks.mk` again for a project already at the framework's version.
 
 `sp.py` reads `banks.mk` back to learn the project. It finds the project from the current directory, or from the directory given with `-C`, by looking for `banks.mk` there and in the directories above it.
 
@@ -514,7 +516,8 @@ A step searches the project's own text files. It leaves out every `build/` folde
 0.2.0: file lists take a library function as one `@` line ([File lists](#file-lists)).
 
 - The `Makefile` merge, as for 0.1.1, with the template of 0.2.0. It adds the file list code and makes the main memory rule compile `$(SP_SRCS_main)`.
-- `banks.mk`, written again: each bank rule compiles `$(SP_SRCS_NAME)`.
+- `banks.mk`, written again: each bank rule compiles `$(SP_SRCS_NAME)`, and every page is linked at 0xC000 ([Pages](#pages)).
+- Each line of `zpragma.inc` that sets `CRT_ORG_BANK_NN_L` or `CRT_ORG_BANK_NN_H` to 0xC000 for a page of the project is removed, because `banks.mk` sets it. A line for a section that is not a page, or with another address, stays.
 - Each line of a project list that names the file of a library function with a list of its own becomes that function's `@` line. The other lines stay as they are. Two lines that bring the same file compile it once, so a line for a function that another line's list also brings can stay.
 
 ### Errors

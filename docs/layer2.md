@@ -8,7 +8,7 @@ Include the header with `-I` pointing at this repo's `src/` folder:
 #include "layer2/layer2.h"
 ```
 
-A dot command compiles these files with `-Ddotn`, and may add `-DSP_L2_MMU_SLOT=n` (2-5). A NEX passes neither. See "How these functions reach Layer 2 memory".
+A dot command compiles these files with `-Ddotn`, and may add `-DSP_L2_MMU_SLOT=n` (2-5). A NEX passes neither, or passes `-DSP_L2_IRQ_ON` and may add `-DSP_L2_MMU_SLOT=n` (2-7). See "How these functions reach Layer 2 memory" and "Interrupts on: `SP_L2_IRQ_ON`".
 
 ## Hardware
 
@@ -16,7 +16,7 @@ A dot command compiles these files with `-Ddotn`, and may add `-DSP_L2_MMU_SLOT=
 - NextReg 0x12 (Layer 2 active RAM bank): the 16K bank where Layer 2 starts.
 - NextReg 0x18 and 0x1C: the Layer 2 clip window.
 - Port 0x123B (Layer 2 control): the display bit, and the Layer 2 memory mapping used by the port method.
-- MMU slot `SP_L2_MMU_SLOT` (NextRegs 0x52-0x55), used by the MMU method.
+- MMU slot `SP_L2_MMU_SLOT` (NextRegs 0x52-0x55, and 0x56-0x57 in a NEX with `SP_L2_IRQ_ON`), used by the MMU method.
 - The zxnDMA, through `sp_dma_fill`, for `sp_l2_clear` and the per-mode clear functions.
 - The zxnDMA, programmed directly, for `sp_l2_256_blit16_dma`, `sp_l2_256_blit16_dma_lg`, `sp_l2_320_blit16_dma`, `sp_l2_320_rect_fill_dma` and `sp_l2_320_col_fill_dma`.
 
@@ -24,12 +24,12 @@ A dot command compiles these files with `-Ddotn`, and may add `-DSP_L2_MMU_SLOT=
 
 There are two methods. The program chooses one when it compiles the library:
 
-- **Port method:** a NEX, compiled without `dotn`.
-- **MMU method:** a dot command (`-subtype=dotn`), compiled with `-Ddotn`.
+- **Port method:** a NEX, compiled without `dotn` and without `SP_L2_IRQ_ON`.
+- **MMU method:** a dot command (`-subtype=dotn`), compiled with `-Ddotn`; or any build compiled with `-DSP_L2_IRQ_ON`, a NEX included.
 
-Both methods reach the active Layer 2. Its first 16K bank is read from the hardware (NextReg 0x12), and the functions never use the shadow Layer 2. Both methods save the interrupt state and disable interrupts while Layer 2 is mapped, and restore the saved state afterwards. Both put back what they changed (port 0x123B or the MMU slot) before they return.
+Both methods reach the active Layer 2. Its first 16K bank is read from the hardware (NextReg 0x12), and the functions never use the shadow Layer 2. Both methods save the interrupt state and disable interrupts while Layer 2 is mapped, and restore the saved state afterwards, unless the program defines `SP_L2_IRQ_ON`. Both put back what they changed (port 0x123B or the MMU slot) before they return.
 
-### Port method (NEX)
+### Port method (NEX without `SP_L2_IRQ_ON`)
 
 The functions use the Layer 2 memory mapping of port 0x123B, and they do not change any MMU slot. Layer 2 is handled in 16K parts. Part 0 is the bank in NextReg 0x12, part 1 is the next bank, and so on. A function selects a part with the port's 16K bank offset (a port write with bit 4 set). It then maps the first 16K of Layer 2 over 0x0000-0x3FFF: for writes (bit 0), and for reads (bit 2) when it must read. The hardware adds the offset to the bank in NextReg 0x12.
 
@@ -39,13 +39,35 @@ Each function reads port 0x123B at the start and writes that value back at the e
 
 DivMMC memory takes priority over the port 0x123B mapping, for reads and for writes. DivMMC is paged in at 0x0000-0x3FFF while its conmem bit or automap is on, and a dot command runs with DivMMC paged in. At those times the port method does not reach Layer 2: writes to 0x2000-0x3FFF land in DivMMC RAM, which holds the dot command itself, writes to 0x0000-0x1FFF are lost, and reads come from DivMMC. Multiface memory, when it is paged in, also takes priority. MMU slots 2-5 are not affected by DivMMC.
 
-### MMU method (dot command, `-Ddotn`)
+### MMU method (dot command, `-Ddotn`; any build with `-DSP_L2_IRQ_ON`)
 
 The functions map the 8K page of Layer 2 that they need into MMU slot `SP_L2_MMU_SLOT`. Before they return, they put the slot's previous page back. The page number is 2 × (NextReg 0x12) plus the 8K page index inside Layer 2. It is a physical page number from the hardware, so it is used unchanged and never looked up in a page table. The functions do not touch port 0x123B.
 
-`SP_L2_MMU_SLOT` is 2 (0x4000-0x5FFF) unless the program defines it with `-DSP_L2_MMU_SLOT=n`. The build stops with an error for any value outside 2-5: slots 0 and 1 are under DivMMC in a dot command, and slots 6 and 7 hold banked code. `sp_l2_zx7_load`, `sp_l2_256_zx7_load`, `sp_l2_320_zx7_load` and `sp_l2_640_zx7_load` also use the slot after `SP_L2_MMU_SLOT`, so they stop the build when `SP_L2_MMU_SLOT` is 5.
+`SP_L2_MMU_SLOT` is 2 (0x4000-0x5FFF) unless the program defines it with `-DSP_L2_MMU_SLOT=n`. In a dot command the build stops with an error for any value outside 2-5: slots 0 and 1 are under DivMMC in a dot command, and slots 6 and 7 hold banked code. In a NEX with `SP_L2_IRQ_ON` it stops for any value outside 2-7: DivMMC memory takes priority over slots 0 and 1. `sp_l2_zx7_load`, `sp_l2_256_zx7_load`, `sp_l2_320_zx7_load` and `sp_l2_640_zx7_load` also use the slot after `SP_L2_MMU_SLOT`, so they stop the build when `SP_L2_MMU_SLOT` is 5 in a dot command, or 7 in a NEX.
 
 This method is slower than the port method. It needs an MMU write for every 8K page of Layer 2 instead of a port write for every 16K, and the clear functions send two DMA programs for every one the port method sends.
+
+## Interrupts on: `SP_L2_IRQ_ON`
+
+By default every function in this folder disables interrupts while Layer 2 is mapped. A program that must take interrupts during a long fill, blit or load, for example a timer interrupt that plays samples, compiles the library and the program with `-DSP_L2_IRQ_ON`. The library and the program must use the same setting.
+
+With `SP_L2_IRQ_ON`:
+
+- Every build type uses the MMU method. A NEX with the define uses the MMU method, not the port method: the port method maps Layer 2 over 0x0000-0x3FFF, where interrupt code can be.
+- The functions do not disable interrupts and do not save or restore the interrupt state. Interrupts stay as the caller left them.
+- `SP_L2_MMU_SLOT` is 2-7 in a NEX, and 2-5 in a dot command as without the define. In a NEX, slots 2-5 hold main memory, with the interrupt handler and the stack, and a CODE page runs in slot 6 with slot 7 left free for data ([mem.md](mem.md#code-banks-and-code-pages)). Pick a slot that holds nothing the rules below need while the function runs. A function linked in a CODE page can use slot 7; a function linked in a CODE bank can use neither 6 nor 7.
+
+An interrupt can come while Layer 2 is mapped, so the interrupt handler must keep these rules, in addition to the rules of the MMU method:
+
+- The handler, its vector table, the code and data it uses, and the stack must not be in the 8K of `SP_L2_MMU_SLOT` (for `sp_l2_zx7_load` and its per-mode versions, the 16K of that slot and the one after it). The handler must not read or write that memory.
+- The handler must not change `SP_L2_MMU_SLOT`. A function that maps the slot and puts it back before it returns, such as `sp_data8` or `sp_peek` in MMU7, is allowed.
+- The handler must keep the NextReg selected at port 0x243B, as `sp_irq_isr` does. These functions select NextRegs at port 0x243B and then read them at port 0x253B ([mem.md](mem.md#page-numbers-and-dotn)).
+- The handler must not use the zxnDMA while `sp_l2_clear`, a per-mode clear function, `sp_l2_256_shadow_rows_clear` or a `_dma` function runs. These functions send the DMA program in parts, and the handler's own program would mix with it.
+
+Exceptions:
+
+- `sp_l2_clear`, `sp_l2_256_clear`, `sp_l2_320_clear`, `sp_l2_640_clear` and `sp_l2_256_shadow_rows_clear` call `sp_dma_fill`, which disables interrupts while it sends the program and while the transfer runs ([dma.md](dma.md)). With the MMU method each fill is one 8K page, so interrupts wait for the end of each page.
+- In continuous mode the zxnDMA holds the CPU until the transfer ends, so in the `_dma` functions an interrupt waits for the end of the current row or column. The rule for the DMA interrupt enables in hardware IM2 mode (NextRegs 0xCC-0xCE must be 0) applies with the define too.
 
 ## Memory order
 
@@ -93,7 +115,7 @@ Flip values for `sp_l2_320_blit16_masked_flip`: `SP_L2_FLIP_X` (0x01) and `SP_L2
 
 Port bits that z88dk has no name for: `SP_L2_PORT_READ_ENABLE` (0x04), `SP_L2_PORT_OFFSET_SELECT` (0x10).
 
-`SP_L2_MMU_SLOT`: the MMU slot used by the MMU method, 2-5, default 2. It is defined only when `dotn` is defined.
+`SP_L2_MMU_SLOT`: the MMU slot used by the MMU method, default 2: 2-5 in a dot command, 2-7 in a NEX with `SP_L2_IRQ_ON`. It is defined only when `dotn` or `SP_L2_IRQ_ON` is defined.
 
 The header's `SP_L2_INTERNAL` section holds the mapping macros that this folder's `.c` files use. Programs do not define `SP_L2_INTERNAL` and do not use those macros.
 
@@ -503,7 +525,7 @@ The caller keeps every argument in the range given here. The function does not c
 
 The function is assembly. `sp_l2_256_blit16.c` also holds it in C, commented out, for reference.
 
-**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do.
+**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do, except with `SP_L2_IRQ_ON`.
 
 **Since** `0.1.0`
 
@@ -536,7 +558,7 @@ In hardware IM2 mode (NextReg 0xC0 bit 0), the DMA interrupt enables in NextRegs
 
 The function is assembly. `sp_l2_256_blit16_dma.c` also holds it in C, commented out, for reference.
 
-**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do.
+**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do, except with `SP_L2_IRQ_ON`.
 
 **Since** `0.1.0`
 
@@ -567,7 +589,7 @@ The caller keeps every argument in the range given here. The function does not c
 
 The function is assembly. `sp_l2_256_blit16_dma_lg.c` also holds it in C, commented out, for reference.
 
-**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do.
+**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do, except with `SP_L2_IRQ_ON`.
 
 **Since** `0.1.0`
 
@@ -846,7 +868,7 @@ The caller keeps every argument in the range given here. The function does not c
 
 The function is assembly. `sp_l2_320_blit16_cols_masked.c` also holds it in C, commented out, for reference.
 
-**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do.
+**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do, except with `SP_L2_IRQ_ON`.
 
 **Since** `0.1.0`
 
@@ -874,7 +896,7 @@ The caller keeps every argument in the range given here. The function does not c
 
 The function is assembly. `sp_l2_320_blit16_cols_masked_180.c` also holds it in C, commented out, for reference.
 
-**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do.
+**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do, except with `SP_L2_IRQ_ON`.
 
 **Since** `0.1.0`
 
@@ -909,7 +931,7 @@ In hardware IM2 mode (NextReg 0xC0 bit 0), the DMA interrupt enables in NextRegs
 
 The function is assembly. `sp_l2_320_blit16_dma.c` also holds it in C, commented out, for reference.
 
-**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do.
+**Calls** none from this library. It uses z88dk's `z80_get_int_state` and `z80_set_int_state`, as the other functions of this folder do, except with `SP_L2_IRQ_ON`.
 
 **Since** `0.1.0`
 
@@ -1036,7 +1058,7 @@ Its loop over one screen column is an assembly helper. `sp_l2_640_blit16_masked.
 uint8_t sp_l2_zx7_load(uint8_t part, const void *src);
 ```
 
-Decompresses one zx7 stream into one 16K part of the active Layer 2, starting at the part's first byte. It uses z88dk's `dzx7_standard`. zx7 copies repeated data from its own output, so the whole 16K is mapped for reads and writes. With the port method the 16K is at 0x0000-0x3FFF. With the MMU method it is in slot `SP_L2_MMU_SLOT` and the slot after it, and the build stops with an error if `SP_L2_MMU_SLOT` is 5. The rules for the caller above apply to this 16K. A program that knows its mode can call `sp_l2_256_zx7_load`, `sp_l2_320_zx7_load` or `sp_l2_640_zx7_load` instead, which do not read NextReg 0x70.
+Decompresses one zx7 stream into one 16K part of the active Layer 2, starting at the part's first byte. It uses z88dk's `dzx7_standard`. zx7 copies repeated data from its own output, so the whole 16K is mapped for reads and writes. With the port method the 16K is at 0x0000-0x3FFF. With the MMU method it is in slot `SP_L2_MMU_SLOT` and the slot after it, and the build stops with an error if `SP_L2_MMU_SLOT` is 5 in a dot command, or 7 in a NEX. The rules for the caller above apply to this 16K. A program that knows its mode can call `sp_l2_256_zx7_load`, `sp_l2_320_zx7_load` or `sp_l2_640_zx7_load` instead, which do not read NextReg 0x70.
 
 **Arguments**
 - `part`: 0-2 in 256x192 mode, 0-4 in 320x256 and 640x256 modes. The mode is read from NextReg 0x70.
@@ -1076,7 +1098,7 @@ Decompresses one zx7 stream into one 8K page of the active Layer 2, starting at 
 void sp_l2_256_zx7_load(uint8_t part, const void *src);
 ```
 
-Decompresses one zx7 stream into one 16K part of the active Layer 2 in 256x192 mode, starting at the part's first byte. It does the same as `sp_l2_zx7_load` in that mode, but does not read NextReg 0x70. It uses z88dk's `dzx7_standard`, and maps the whole 16K for reads and writes: with the port method at 0x0000-0x3FFF, with the MMU method in slot `SP_L2_MMU_SLOT` and the slot after it. With the MMU method the build stops with an error if `SP_L2_MMU_SLOT` is 5. The rules for the caller above apply to this 16K.
+Decompresses one zx7 stream into one 16K part of the active Layer 2 in 256x192 mode, starting at the part's first byte. It does the same as `sp_l2_zx7_load` in that mode, but does not read NextReg 0x70. It uses z88dk's `dzx7_standard`, and maps the whole 16K for reads and writes: with the port method at 0x0000-0x3FFF, with the MMU method in slot `SP_L2_MMU_SLOT` and the slot after it. With the MMU method the build stops with an error if `SP_L2_MMU_SLOT` is 5 in a dot command, or 7 in a NEX. The rules for the caller above apply to this 16K.
 
 **Arguments**
 - `part`: 0-2.
@@ -1120,7 +1142,7 @@ Decompresses one zx7 stream into one 8K page of the active Layer 2 in 256x192 mo
 void sp_l2_320_zx7_load(uint8_t part, const void *src);
 ```
 
-Decompresses one zx7 stream into one 16K part of the active Layer 2 in 320x256 mode, starting at the part's first byte. It does the same as `sp_l2_zx7_load` in that mode, but does not read NextReg 0x70. It uses z88dk's `dzx7_standard`, and maps the whole 16K for reads and writes: with the port method at 0x0000-0x3FFF, with the MMU method in slot `SP_L2_MMU_SLOT` and the slot after it. With the MMU method the build stops with an error if `SP_L2_MMU_SLOT` is 5. The rules for the caller above apply to this 16K.
+Decompresses one zx7 stream into one 16K part of the active Layer 2 in 320x256 mode, starting at the part's first byte. It does the same as `sp_l2_zx7_load` in that mode, but does not read NextReg 0x70. It uses z88dk's `dzx7_standard`, and maps the whole 16K for reads and writes: with the port method at 0x0000-0x3FFF, with the MMU method in slot `SP_L2_MMU_SLOT` and the slot after it. With the MMU method the build stops with an error if `SP_L2_MMU_SLOT` is 5 in a dot command, or 7 in a NEX. The rules for the caller above apply to this 16K.
 
 **Arguments**
 - `part`: 0-4.
@@ -1164,7 +1186,7 @@ Decompresses one zx7 stream into one 8K page of the active Layer 2 in 320x256 mo
 void sp_l2_640_zx7_load(uint8_t part, const void *src);
 ```
 
-Decompresses one zx7 stream into one 16K part of the active Layer 2 in 640x256 mode, starting at the part's first byte. It does the same as `sp_l2_zx7_load` in that mode, but does not read NextReg 0x70. It uses z88dk's `dzx7_standard`, and maps the whole 16K for reads and writes: with the port method at 0x0000-0x3FFF, with the MMU method in slot `SP_L2_MMU_SLOT` and the slot after it. With the MMU method the build stops with an error if `SP_L2_MMU_SLOT` is 5. The rules for the caller above apply to this 16K.
+Decompresses one zx7 stream into one 16K part of the active Layer 2 in 640x256 mode, starting at the part's first byte. It does the same as `sp_l2_zx7_load` in that mode, but does not read NextReg 0x70. It uses z88dk's `dzx7_standard`, and maps the whole 16K for reads and writes: with the port method at 0x0000-0x3FFF, with the MMU method in slot `SP_L2_MMU_SLOT` and the slot after it. With the MMU method the build stops with an error if `SP_L2_MMU_SLOT` is 5 in a dot command, or 7 in a NEX. The rules for the caller above apply to this 16K.
 
 **Arguments**
 - `part`: 0-4.

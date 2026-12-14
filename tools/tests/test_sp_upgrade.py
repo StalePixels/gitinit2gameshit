@@ -234,6 +234,25 @@ class UpgradeTests(unittest.TestCase):
         for rel, text_before in before.items():
             self.assertEqual(self.read(rel), text_before)
 
+    def test_page_origins_move_from_zpragma_to_banks_mk(self):
+        self.make()
+        self.write("banks.mk", "SP_TYPE := nex\nSP_LIB := %s\nSP_BANK_NAMES :=\n"
+                   "SP_PAGE_NAMES := ui fx\nSP_PAGE_ui := 82\nSP_PAGE_fx := 83\n" % FRAMEWORK)
+        for n in ("ui", "fx"):
+            self.write("src/%s/%s.lst" % (n, n), "")
+        self.write("zpragma.inc", "#pragma output REGISTER_SP = 0xBFE0\n"
+                   "#pragma define CRT_ORG_BANK_41_L = 0xC000\n"
+                   "#pragma define CRT_ORG_BANK_41_H=0xc000\n"
+                   "#pragma define CRT_ORG_BANK_42_L = 0xC000\n"
+                   "#pragma define CRT_ORG_BANK_43_L = 0xD000\n")
+        status, text = self.run_tool("--yes")
+        self.assertEqual(status, 0, text)
+        self.assertIn("-pragma-define:CRT_ORG_BANK_41_L=0xC000 -pragma-define:CRT_ORG_BANK_41_H=0xC000",
+                      self.read("banks.mk"))
+        self.assertEqual(self.read("zpragma.inc"), "#pragma output REGISTER_SP = 0xBFE0\n"
+                         "#pragma define CRT_ORG_BANK_42_L = 0xC000\n"
+                         "#pragma define CRT_ORG_BANK_43_L = 0xD000\n")
+
 
 class StepTests(unittest.TestCase):
     """The step machinery, with a step for a made-up version after NEW."""
