@@ -585,7 +585,7 @@ Link it in main memory. It holds no code. The functions that use it can be in a 
 
 **Calls** none.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_data_open
 
@@ -601,7 +601,7 @@ Reads the trailer of the dot command's own file and sets `sp_dot_base`. See `sp_
 
 **Calls** `sp_dot_data_state`.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_data_seek
 
@@ -620,7 +620,7 @@ Sets the file position of the dot command's own file to `sp_dot_base + pos`, wit
 
 **Calls** `sp_dot_data_state`.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_data_seek_fwd
 
@@ -639,7 +639,7 @@ Moves the file position of the dot command's own file `n` bytes forward from whe
 
 **Calls** none.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_data_seek_bwd
 
@@ -658,7 +658,7 @@ Moves the file position of the dot command's own file `n` bytes back from where 
 
 **Calls** none.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_data_read
 
@@ -678,7 +678,7 @@ Reads up to `size` bytes from the position of the dot command's own file into `b
 
 **Calls** `sp_dot_data_state`.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_map_state
 
@@ -702,7 +702,7 @@ Link it in main memory. It holds no code.
 
 **Calls** none.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_map_load
 
@@ -724,7 +724,7 @@ Reads the map of card addresses of the dot command's own file into the physical 
 
 **Calls** `sp_dot_map_state`, `sp_file_map_load`. It calls `sp_dot_map_progress` when it is set.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_map_read
 
@@ -745,7 +745,7 @@ Reads `size` bytes from `pos` bytes after the start of the appended data into `b
 
 **Calls** `sp_dot_data_state`, `sp_dot_map_state`, `sp_file_map_read`.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_dot_map_read_page
 
@@ -766,7 +766,7 @@ Maps the physical 8K page `page` at 0xE000 (MMU7), reads `size` bytes from `pos`
 
 **Calls** `sp_dot_data_state`, `sp_dot_map_state`, `sp_file_map_read_page`.
 
-**Since** `0.1.2`
+**Since** `0.2.0`
 
 ## sp_drive_map
 

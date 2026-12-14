@@ -695,6 +695,8 @@ Rules for the caller:
 
 The function is assembly. `sp_page_total.c` also holds it in C, commented out, for reference.
 
+The build prints `z80MightRead unknown asm inst line: im 1` and `im 2` for `sp_page_total.c`. They come from z88dk's peephole optimizer, which does not know the `im` instructions in the assembly.
+
 **Calls** `sp_irq_save`, `sp_irq_restore`.
 
 **Since** `0.2.0`

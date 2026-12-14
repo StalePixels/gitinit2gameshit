@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - WIP
+## 0.2.0 - 20261214
 
 - `sp.py dotn append`: appends a data file to a dot command, with the same trailer as `sp.py nex append` ([docs/tools.md](docs/tools.md#sppy-dotn-append)).
 - `sp_dot_data_open`, `sp_dot_data_seek`, `sp_dot_data_seek_fwd`, `sp_dot_data_seek_bwd`, `sp_dot_data_read`, `sp_dot_map_load`, `sp_dot_map_read` and `sp_dot_map_read_page`: read data appended to a dot command's own file. They share their code with the `sp_nex_` functions. In a dot command build the `df` reader reads its data file with them ([docs/file.md](docs/file.md#data-appended-to-a-dot-command)).
