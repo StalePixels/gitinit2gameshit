@@ -59,7 +59,7 @@ uint8_t sp_peek(uint16_t offset, uint8_t page) __z88dk_callee
 #else
     ZXN_WRITE_MMU7(page);
 #endif
-    value = *(volatile uint8_t *)(0xE000u | (offset & 0x1FFFu));
+    value = *(volatile uint8_t *)SP_PTR(0xE000u | (offset & 0x1FFFu));
     ZXN_WRITE_MMU7(old7);
     return value;
 }

@@ -57,9 +57,25 @@ typedef void *(*sp_data16_u8_fn_t)(uint8_t);
 typedef void *(*sp_data8_fn_t)(void);
 typedef void *(*sp_data8_ptr_fn_t)(void *);
 
+/* A pointer to the CPU address `address`, for memory that has no C name: an
+ * MMU window, the ULA screen, a tilemap. On a Next it is the plain cast. In
+ * a desktop build it finds the page that the slot has now, so use it again
+ * after the slot changes (docs/mem.md, "Fixed addresses"). */
+#ifdef SP_DESKTOP
+uint8_t *sp_host_ptr(uint16_t address);
+#define SP_PTR(address) sp_host_ptr((uint16_t)(address))
+#else
+#define SP_PTR(address) ((uint8_t *)(address))
+#endif
+
 /* Where data linked at address p (0xC000-0xFFFF) of a page is while
- * sp_data8 has that page at 0xE000-0xFFFF. */
+ * sp_data8 has that page at 0xE000-0xFFFF. In a desktop build, data with a C
+ * name is always at its own address. */
+#ifdef SP_DESKTOP
+#define SP_DATA8_PTR(p) ((void *)(p))
+#else
 #define SP_DATA8_PTR(p) ((void *)((uint16_t)(p) | 0x2000u))
+#endif
 
 /* The offset for sp_peek, sp_poke, sp_peekw and sp_pokew of data linked at
  * address p (0xC000-0xFFFF) of a bank or page. */

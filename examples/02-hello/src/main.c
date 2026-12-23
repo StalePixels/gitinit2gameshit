@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <arch/zxn.h>
 
+#include "mem/mem.h"
 #include "tilemap/tilemap.h"
 #include "palette/palette.h"
 #include "input/input.h"
@@ -93,10 +94,10 @@ int main(void)
 
     /* 40x32 text-mode tilemap. Map at 0x6000, tile definitions at 0x7400,
      * both in bank 5. Tile n shows character n of the ROM font. */
-    sp_tmap_setup((void *)0x6000, 0x20, 0x34, A_BLANK,
+    sp_tmap_setup(SP_PTR(0x6000), 0x20, 0x34, A_BLANK,
                   RTC_ENABLE_TILEMAP | RTC_ACTIVATE_TEXT_MODE |
                   RTC_FORCE_TILEMAP_OVER_ULA);
-    sp_font_rom_copy((void *)0x7400);
+    sp_font_rom_copy(SP_PTR(0x7400));
     sp_pal_8bit_load(RPC_SELECT_TILEMAP_PALETTE_0, 0, pairs, sizeof(pairs));
 
     /* The map holds whatever was in memory: clear every row first. */

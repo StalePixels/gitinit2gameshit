@@ -6,6 +6,7 @@
 
 #include "tilemap/tilemap.h"
 #include "input/input.h"
+#include "mem/mem.h"
 #include "palette/palette.h"
 #include "rand/rand.h"
 #include "game.h"
@@ -80,10 +81,10 @@ static void clear_screen(void)
 static void tilemap_on(void)
 {
     /* Map at 0x6000, tile definitions at 0x7400, both in bank 5. */
-    sp_tmap_setup((void *)0x6000, 0x20, 0x34, A_NONE,
+    sp_tmap_setup(SP_PTR(0x6000), 0x20, 0x34, A_NONE,
                   RTC_ENABLE_TILEMAP | RTC_80x32_MODE |
                   RTC_ACTIVATE_TEXT_MODE | RTC_FORCE_TILEMAP_OVER_ULA);
-    sp_font_rom_copy((void *)0x7400);
+    sp_font_rom_copy(SP_PTR(0x7400));
     sp_pal_8bit_load(RPC_SELECT_TILEMAP_PALETTE_0, 0, pairs, sizeof(pairs));
 }
 

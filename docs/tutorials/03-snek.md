@@ -109,7 +109,7 @@ It reads the link map and the `.lst` files, and reports each use of a name that 
 From [`src/game/game.c`](../../examples/03-snek/src/game/game.c):
 
 ```c
-    sp_tmap_setup((void *)0x6000, 0x20, 0x34, A_NONE,
+    sp_tmap_setup(SP_PTR(0x6000), 0x20, 0x34, A_NONE,
                   RTC_ENABLE_TILEMAP | RTC_80x32_MODE |
                   RTC_ACTIVATE_TEXT_MODE | RTC_FORCE_TILEMAP_OVER_ULA);
 ```

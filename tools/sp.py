@@ -2164,6 +2164,27 @@ def cmd_check(args, out):
     out.append("make check passed")
 
 
+@command("desktop", "build", help="build the program for this computer, with SDL3 (docs/desktop.md)",
+         args=[(("--out",), {"metavar": "DIR", "help": "the build folder; default build/desktop in the project"}),
+               (("--define", "-D"), {"dest": "defines", "action": "append", "default": [], "metavar": "NAME[=VALUE]",
+                                     "help": "a define for the compiler, as in the program's own CFLAGS"}),
+               (("--data",), {"metavar": "FILE", "help": "the data that sp.py nex append puts after the NEX"}),
+               (("--sanitize",), {"action": "store_true",
+                                  "help": "build with the compiler's undefined behaviour checks"})])
+def cmd_desktop_build(args, out):
+    if TOOLS_DIR not in sys.path:
+        sys.path.insert(0, TOOLS_DIR)
+    sys.dont_write_bytecode = True      # no __pycache__ folder in the framework's tools/
+    import sp_desktop
+    project = Project.find(args.directory or ".")
+    try:
+        program = sp_desktop.build(project, OWN_FRAMEWORK, args.out, args.defines, args.sanitize, args.data, out)
+    except sp_desktop.DesktopError as e:
+        raise SpError(str(e))
+    rel = os.path.relpath(program)
+    out.append("Built %s" % (program if rel.startswith("..") else rel))
+
+
 @command("gfx", help="graphics conversion commands (docs/gfx.md); \"sp.py gfx --help\" lists them",
          args=[(("rest",), {"nargs": argparse.REMAINDER, "metavar": "ARGS"})], add_help=False)
 def cmd_gfx(args, out):

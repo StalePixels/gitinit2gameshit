@@ -58,7 +58,7 @@ void sp_poke(uint16_t offset, uint8_t value, uint8_t page) __z88dk_callee
 #else
     ZXN_WRITE_MMU7(page);
 #endif
-    *(volatile uint8_t *)(0xE000u | (offset & 0x1FFFu)) = value;
+    *(volatile uint8_t *)SP_PTR(0xE000u | (offset & 0x1FFFu)) = value;
     ZXN_WRITE_MMU7(old7);
 }
  */

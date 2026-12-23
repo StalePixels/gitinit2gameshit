@@ -205,6 +205,7 @@
 #include <arch/zxn.h>
 #include <z80.h>
 #include <intrinsic.h>
+#include "mem/mem.h"
 
 #ifdef SP_L2_MMU_METHOD
 
@@ -249,8 +250,8 @@
         } \
     } while (0)
 
-#define SP_L2_PTR(pg, addr)   ((uint8_t *)(SP_L2_WINDOW | (uint16_t)(addr)))
-#define SP_L2_VPTR(pg, addr)  ((volatile uint8_t *)(SP_L2_WINDOW | (uint16_t)(addr)))
+#define SP_L2_PTR(pg, addr)   SP_PTR(SP_L2_WINDOW | (uint16_t)(addr))
+#define SP_L2_VPTR(pg, addr)  ((volatile uint8_t *)SP_PTR(SP_L2_WINDOW | (uint16_t)(addr)))
 
 #define SP_L2_END() do { \
         ZXN_NEXTREGA(SP_L2_MMU_REG, sp_saved); \

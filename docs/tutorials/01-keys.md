@@ -62,15 +62,15 @@ From [`src/main.c`](../../examples/01-keys/src/main.c):
 ```c
     /* 40x32 text-mode tilemap. Map at 0x6000, tile definitions at 0x7400,
      * both in bank 5. Tile n shows character n of the ROM font. */
-    sp_tmap_setup((void *)0x6000, 0x20, 0x34, A_BLANK,
+    sp_tmap_setup(SP_PTR(0x6000), 0x20, 0x34, A_BLANK,
                   RTC_ENABLE_TILEMAP | RTC_ACTIVATE_TEXT_MODE |
                   RTC_FORCE_TILEMAP_OVER_ULA);
-    sp_font_rom_copy((void *)0x7400);
+    sp_font_rom_copy(SP_PTR(0x7400));
 ```
 
 [`sp_tmap_setup`](../tilemap.md#sp_tmap_setup) writes the tilemap's NextRegs, the Next's hardware registers, and it also stores the map address for the other `sp_tmap_*` functions.
 
-- **Where the map and the tiles go.** The hardware reads the map and the tile definitions only from 16K bank 5 or the first half of bank 7. When the program starts, bank 5 sits at CPU address 0x4000 to 0x7FFF. The second and third arguments are offsets into bank 5, in steps of 256 bytes. 0x20 gives 0x4000 + 0x2000 = 0x6000, and 0x34 gives 0x4000 + 0x3400 = 0x7400. The first argument, `(void *)0x6000`, is the CPU address where the functions write the map, so it must agree with 0x20.
+- **Where the map and the tiles go.** The hardware reads the map and the tile definitions only from 16K bank 5 or the first half of bank 7. When the program starts, bank 5 sits at CPU address 0x4000 to 0x7FFF. The second and third arguments are offsets into bank 5, in steps of 256 bytes. 0x20 gives 0x4000 + 0x2000 = 0x6000, and 0x34 gives 0x4000 + 0x3400 = 0x7400. The first argument, `SP_PTR(0x6000)`, is the CPU address where the functions write the map, so it must agree with 0x20.
 - **Why these addresses.** 0x4000 to 0x5AFF is the ULA screen. A 40x32 map with 2-byte cells takes 2560 bytes, from 0x6000 to 0x69FF. The tile definitions for characters 32 to 127 end at 0x7400 + 128 * 8 - 1 = 0x77FF, the program's code starts at 0x8000, and its stack is below 0xC000. In a NEX, this space is free.
 - **The control value** comes from z88dk's `RTC_*` names in `<arch/zxn.h>`. Together they turn on the tilemap, set text mode and show the tilemap over the ULA screen. Because `RTC_80x32_MODE` is not set, the map has 40 columns.
 

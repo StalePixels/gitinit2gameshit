@@ -143,6 +143,7 @@ Code and data in a bank or page:
 Macros and types:
 
 - `SP_BANK16(n)` is the bank page of 16K bank n, `((n) << 1)`: `sp_far16(fn, SP_BANK16(20))` maps bank pages 40 and 41.
+- `SP_PTR(address)` is a `uint8_t *` to a CPU address that has no C name. See [Fixed addresses](#fixed-addresses).
 - `SP_PAGE_NONE` (0xFF) is the failure value of `sp_page_run_reserve` and `sp_mmu_slot_get`. No RAM page has this number.
 - `typedef void *(*sp_far16_fn_t)(void);`
 - `typedef void *(*sp_far16_ptr_fn_t)(void *);`
@@ -156,6 +157,27 @@ Macros and types:
 - `typedef void *(*sp_data16_u8_fn_t)(uint8_t);`
 - `typedef void *(*sp_data8_fn_t)(void);`
 - `typedef void *(*sp_data8_ptr_fn_t)(void *);`
+
+## Fixed addresses
+
+```c
+#define SP_PTR(address)     /* uint8_t * */
+```
+
+`SP_PTR` makes a pointer from a CPU address, for memory that has no C name: an MMU window, the ULA screen, a tilemap, or data at the start of a bank.
+
+```c
+sp_tmap_setup(SP_PTR(0x6000), 0x20, 0x34, 0, control);
+SP_PTR(0x4000)[offset] = 0xFF;
+```
+
+On a Next it is the cast `(uint8_t *)(address)` and gives the same code. In a desktop build ([desktop.md](desktop.md)) a cast from a number points nowhere, and `SP_PTR` finds the byte in the page that the address's MMU slot has at that moment. So a program that is also built for the desktop keeps to these rules:
+
+- Use `SP_PTR` again after the slot changes. A pointer from before the change still points into the old page.
+- Stay inside the 8K slot of the address, or use slots with consecutive pages. The next slot's memory follows only when its page is the next page.
+- Do not use it where C needs a constant, for example to give a global its value.
+
+**Since** 0.2.1.
 
 ## Checks and the caller
 

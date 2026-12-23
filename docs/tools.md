@@ -405,6 +405,19 @@ sp.py check [FOLDER ...]
 
 Runs `make check` in the framework, which compiles every library file with zsdcc in z88dk's Docker image, once for a NEX and once with `-Ddotn`. With folder names, for example `sp.py check layer2 dma`, it compiles only those folders of `src/`. Inside a project it checks the project's framework. Outside a project it checks the framework that `sp.py` is part of.
 
+### sp.py desktop build
+
+`sp.py desktop build [--out DIR] [--data FILE] [-D NAME[=VALUE]] [--sanitize]`
+
+Builds the project for this computer, with SDL3, in `build/desktop/`. The program has the name in the `NAME` line of the `Makefile`. It needs a C compiler, SDL3 with `pkg-config`, and Docker, which it uses once to read z88dk's names. [desktop.md](desktop.md) says what a program must keep to.
+
+- `--out DIR`: another build folder.
+- `--data FILE`: the data that `sp.py nex append` puts after the NEX. `sp_nex_data_open` finds it.
+- `-D NAME[=VALUE]`: a define that the project's own `CFLAGS` has.
+- `--sanitize`: the compiler's checks for undefined behaviour. The program prints each fault when it happens.
+
+`CC` in the environment chooses the compiler.
+
 ### sp.py gfx
 
 ```
