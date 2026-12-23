@@ -2168,6 +2168,9 @@ def cmd_check(args, out):
          args=[(("--out",), {"metavar": "DIR", "help": "the build folder; default build/desktop in the project"}),
                (("--define", "-D"), {"dest": "defines", "action": "append", "default": [], "metavar": "NAME[=VALUE]",
                                      "help": "a define for the compiler, as in the program's own CFLAGS"}),
+               (("--include", "-I"), {"dest": "includes", "action": "append", "default": [], "metavar": "DIR",
+                                      "help": "a folder of headers, relative to the project, for example "
+                                              "the one the Makefile writes to"}),
                (("--data",), {"metavar": "FILE", "help": "the data that sp.py nex append puts after the NEX"}),
                (("--sanitize",), {"action": "store_true",
                                   "help": "build with the compiler's undefined behaviour checks"})])
@@ -2178,7 +2181,7 @@ def cmd_desktop_build(args, out):
     import sp_desktop
     project = Project.find(args.directory or ".")
     try:
-        program = sp_desktop.build(project, OWN_FRAMEWORK, args.out, args.defines, args.sanitize, args.data, out)
+        program = sp_desktop.build(project, OWN_FRAMEWORK, args.out, args.defines, args.includes, args.sanitize, args.data, out)
     except sp_desktop.DesktopError as e:
         raise SpError(str(e))
     rel = os.path.relpath(program)

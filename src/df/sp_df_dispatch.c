@@ -4,6 +4,7 @@
 #include <arch/zxn.h>
 #include <compress/zx7.h>
 #include "file/file.h"
+#include "mem/mem.h"
 #include "df/df.h"
 
 /* The reader. Link it in an 8K CODE page: sp_df_call runs it at
@@ -48,9 +49,9 @@
  * used least recently: one seek and one read of 1K. Larger reads go to the
  * file. */
 
-#define STAGE      ((uint8_t *)0x4000)
+#define STAGE      SP_PTR(0x4000)
 #define STAGE_SIZE 8192
-#define WIN        ((uint8_t *)0xE000)
+#define WIN        SP_PTR(0xE000)
 #define POOL_WORDS 4096
 #define POOL_SLOTS 64
 #define CHUNK_SIZE 4096
@@ -62,6 +63,18 @@
 #define CACHE_BLOCK 1024
 #define CACHE_SLOTS 8
 #define CACHE_LAND (STAGE + STAGE_SIZE - CACHE_BLOCK)
+
+/* In a desktop build a buffer is a pointer of the computer: nothing is past
+ * its end at 0xC000, and sp_df_load_far has made buf the place in the bank. */
+#ifdef SP_DESKTOP
+#define REC_PAST_END(size) 0
+typedef uint8_t *far_t;
+#define FAR_START  ((uint8_t *)sp_df_req.buf)
+#else
+#define REC_PAST_END(size) ((size) > 0xC000 - (uint16_t)sp_df_req.buf)
+typedef uint16_t far_t;
+#define FAR_START  ((uint16_t)sp_df_req.buf - 0xC000)
+#endif
 
 /* The program's file and its appended data: the sp_nex_ functions and
  * state in a NEX, the sp_dot_ ones in a dot command. */
@@ -446,7 +459,7 @@ static uint16_t rec_get(void)
         || (e_flags & SP_DF_FLAG_ZX7) || sp_df_req.index >= e_aux)
         return SP_DF_ERR;
     size = e_stored / e_aux;
-    if (size > 0xC000 - (uint16_t)sp_df_req.buf
+    if (REC_PAST_END(size)
         || seek_read((uint32_t)sp_df_req.index * size, sp_df_req.buf, size))
         return SP_DF_ERR;
     return size;
@@ -458,7 +471,7 @@ static uint16_t rec_get(void)
  * before each file call. */
 static uint16_t load_far(void)
 {
-    uint16_t at = (uint16_t)sp_df_req.buf - 0xC000;
+    far_t at = FAR_START;
     uint16_t done, n, size = load_size();
 
     if (size > sp_df_req.size)

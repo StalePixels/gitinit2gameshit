@@ -26,7 +26,7 @@ uint8_t sp_host_clip[4][4] = {
 };
 uint8_t sp_host_attr[128][5];
 uint8_t sp_host_patterns[16384];
-uint8_t sp_host_border = 7;
+uint8_t sp_host_border = SP_HOST_BORDER;
 volatile uint16_t sp_host_frame;
 
 static uint8_t clip_index[4];
@@ -46,40 +46,37 @@ static uint16_t from_rgb8(uint8_t v)
     return (uint16_t)((v << 1) | ((v & 3) ? 1 : 0));
 }
 
-/* Runs before main: the values that NextZXOS and the core leave. */
+/* Runs before main: the state in which .nexload starts a program
+ * (tbblue/src/asm/nexload/nexload.asm), or the core's reset value where
+ * .nexload sets none. */
 void sp_host_reset(void)
 {
     static const uint8_t mmu[8] = { 0xFF, 0xFF, 10, 11, 4, 5, 0, 1 };
-    static const uint8_t grb[8] = { 0, 1, 4, 5, 2, 3, 6, 7 };   /* Spectrum colour to RGB bits */
-    int p, i, level;
+    static const uint8_t ula[16] = {
+        0x00, 0x02, 0xA0, 0xA2, 0x14, 0x16, 0xB4, 0xB6, 0x00, 0x03, 0xE0, 0xE7, 0x1C, 0x1F, 0xFC, 0xFF
+    };
+    int p, i;
 
     memcpy(sp_host_nr + 0x50, mmu, 8);
     sp_host_nr[0x01] = 0x33;    /* core 3.03.03 */
     sp_host_nr[0x0E] = 0x03;
     sp_host_nr[0x06] = 0x01;    /* AY */
     sp_host_nr[0x07] = 0x33;    /* 28 MHz */
-    sp_host_nr[0x08] = 0x1A;    /* speaker, DACs and TurboSound on */
-    sp_host_nr[0x12] = 8;
-    sp_host_nr[0x13] = 11;
+    sp_host_nr[0x08] = 0xDE;    /* speaker, DACs and TurboSound on, stereo ABC */
+    sp_host_nr[0x12] = 9;
+    sp_host_nr[0x13] = 12;
     sp_host_nr[0x14] = 0xE3;
-    sp_host_nr[0x42] = 0x07;
-    sp_host_nr[0x4A] = 0xE3;
+    sp_host_nr[0x15] = 0x01;
+    sp_host_nr[0x42] = 0x0F;
+    sp_host_nr[0x43] = 0x20;
+    sp_host_nr[0x4A] = 0;
     sp_host_nr[0x4B] = 0xE3;
     sp_host_nr[0x4C] = 0x0F;
     sp_host_nr[0x6E] = 0x2C;
     sp_host_nr[0x6F] = 0x0C;
     for (p = 0; p < 8; ++p)
         for (i = 0; i < 256; ++i)
-            sp_host_palette[p][i] = from_rgb8((uint8_t)i);
-    for (i = 0; i < 256; ++i) {         /* ULA: eight colours, then the same ones bright */
-        level = (i & 8) ? 7 : 5;
-        p = grb[i & 7];
-        sp_host_palette[0][i] = (uint16_t)(((p & 4) ? level << 6 : 0) | ((p & 2) ? level << 3 : 0)
-                                           | ((p & 1) ? level : 0));
-        if ((i & 15) == 11)
-            sp_host_palette[0][i] = 0x1CF;      /* bright magenta, kept off the transparent 0xE3 */
-        sp_host_palette[4][i] = sp_host_palette[0][i];
-    }
+            sp_host_palette[p][i] = from_rgb8((p & 3) ? (uint8_t)i : ula[i & 15]);
     memset(sp_host_ram + 10 * 8192 + 6144, 0x38, 768);
 }
 
@@ -394,6 +391,25 @@ int in_key_pressed(uint16_t scancode)
     if ((scancode & 0x4000) && (sp_host_in(0x7FFE) & 2))
         return 0;
     return (uint8_t)~sp_host_in((uint16_t)((scancode << 8) | 0xFE)) & (scancode >> 8) & 0x1F;
+}
+
+/* The scancode of the key, with its shift, that gives character c; 0 for none. */
+uint16_t in_key_scancode(int c)
+{
+    /* Rows from port 0xFEFE, five keys each from bit 0: alone, with CAPS SHIFT, with SYMBOL SHIFT. */
+    static const char keys[3][41] = {
+        "\377zxcvasdfgqwert1234509876poiuy\015lkjh \377mnb",
+        "\377ZXCVASDFGQWERT\377\377\377\377\010\014\377\011\013\012POIUY\377LKJH\377\377MNB",
+        "\377:\140?/~|\\{}\377\377\377<>!@#$%_)('&\";\377][\377=+-^\377\377.,*"
+    };
+    int shift, i;
+
+    for (shift = 0; shift < 3; ++shift)
+        for (i = 0; i < 40; ++i)
+            if ((uint8_t)keys[shift][i] == (uint8_t)c && (uint8_t)c != 0xFF)
+                return (uint16_t)((shift == 1 ? 0x8000 : shift == 2 ? 0x4000 : 0)
+                                  | (0x100 << (i % 5)) | (uint8_t)~(1 << (i / 5)));
+    return 0;
 }
 
 void in_wait_key(void) { while (!in_test_key()) { } }

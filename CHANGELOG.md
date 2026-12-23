@@ -2,7 +2,7 @@
 
 ## 0.2.1 - WIP
 
-- `sp.py desktop build`: builds a project for macOS or Linux with SDL3, from the same C source, with the `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap` and `zxn` folders, the three AY chips, and esxDOS files ([docs/desktop.md](docs/desktop.md)).
+- `sp.py desktop build`: builds a project for macOS or Linux with SDL3, from the same C source, with the `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap` and `zxn` folders, the three AY chips, the PT3 player of vt_sound in C, and esxDOS files ([docs/desktop.md](docs/desktop.md)).
 - `SP_PTR(address)`: a pointer to a CPU address that has no C name. On a Next it is the plain cast; a desktop build needs it ([docs/mem.md](docs/mem.md#fixed-addresses)). The examples and the library use it. The built code is the same.
 - `sp.py size`: the bytes each bank and page uses and has free, from the link map; with a bank or page name, or `main`, every function and data item in it, largest first, with its source file ([docs/tools.md](docs/tools.md#sppy-size)).
 

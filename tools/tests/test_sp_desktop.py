@@ -63,6 +63,27 @@ class ConvertTest(unittest.TestCase):
         text = "#ifdef SP_DESKTOP\nint f(void) { return 1; }\n#else\n" + ROUTINE + "#endif\n"
         self.assertEqual(sp_desktop.convert(text, "f.c"), text)
 
+    def test_a_wrapper_for_one_call(self):
+        for body in ("__asm\n    push ix\n    call _vt_play ; the tune\n    pop ix\n    ret\n__endasm;\n",
+                     '    __asm__("push ix\\n"\n            "call _vt_play\\n"\n            "pop ix\\n"\n            "ret\\n");\n'):
+            source = "static void tick(void) __naked\n{\n" + body + "}\nint last;\n"
+            text = sp_desktop.convert(source, "x")
+            self.assertRegex(text, r"static void tick\(void\) __naked\s*\{ vt_play\(\); \}")
+            self.assertEqual(text.count("\n"), source.count("\n"))
+        self.assertIn("return 0;", sp_desktop.convert(source.replace("static void", "void *"), "x"))
+        with self.assertRaises(sp_desktop.DesktopError):
+            sp_desktop.convert(source.replace("push ix", "ld a,1"), "x")
+
+    def test_a_whole_function_in_a_comment(self):
+        text = sp_desktop.convert("void *f(void) __naked\n{\n__asm\n    ld hl,2\n    ret\n__endasm;\n}\n"
+                                  "/* void *f(void) { return g(2); } */\n", "x")
+        self.assertEqual(text.strip(), "void *f(void) { return g(2); }")
+
+    def test_halt(self):
+        self.assertIn("intrinsic_halt();", sp_desktop.convert('while (a) __asm__("halt");', "x"))
+        with self.assertRaises(sp_desktop.DesktopError):
+            sp_desktop.convert('__asm__("di");', "x")
+
     def test_port_writes(self):
         for source, want in (
                 ("IO_AY_REG = 7;", "sp_host_out(SP_PORT_IO_AY_REG, 7);"),
@@ -90,6 +111,10 @@ class ConvertTest(unittest.TestCase):
     def test_fixed_addresses(self):
         text = "/* (void *)0x4000 */\na = (void *)0x6000;\nb = (const uint8_t *)(0x4000 | x);\nreturn (void *)1;\nSP_PTR(0x4000);\n"
         self.assertEqual(sp_desktop.fixed_addresses(text), [2, 3])
+        text = "#define BUF 0x7C40  /* loads */\n#define SIZE 512\np = (char *)BUF + 1;\nq = (void *)SIZE;\n"
+        names = sp_desktop.ADDRESS_NAME.findall(text)
+        self.assertEqual(names, ["BUF"])
+        self.assertEqual(sp_desktop.fixed_addresses(text, names), [3])
 
 
 class NamesTest(unittest.TestCase):

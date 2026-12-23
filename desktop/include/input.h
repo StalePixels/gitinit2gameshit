@@ -10,6 +10,7 @@
 int in_inkey(void);
 int in_key_pressed(uint16_t scancode);
 int in_test_key(void);
+uint16_t in_key_scancode(int c);
 void in_wait_key(void);
 void in_wait_nokey(void);
 

@@ -36,6 +36,8 @@ uint8_t sp_host_in(uint16_t port);
 #define ZXN_READ_MMU6()  sp_host_nr_read(0x56)
 #define ZXN_READ_MMU7()  sp_host_nr_read(0x57)
 
+#define zx_border(colour)  sp_host_out(0xFE, colour)
+
 /* z88dk's calling convention words mean nothing to the host compiler. */
 #define __preserves_regs(...)
 #define __z88dk_fastcall

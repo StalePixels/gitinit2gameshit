@@ -25,10 +25,12 @@ Z88DK_HEADERS = ("libsrc/newlib/target/zxn/config_zxn.h",
                  "include/_DEVELOPMENT/common/input/input_zx.h")
 
 # The library folders and files that the desktop build has.
-FOLDERS = ("draw", "dma", "input", "irq", "layer2", "mem", "palette", "rand", "sprite", "text", "tilemap", "zxn")
+FOLDERS = ("df", "draw", "dma", "input", "irq", "layer2", "mem", "palette", "rand", "sprite", "text", "tilemap", "zxn")
 FILES = ("sp_dir_make_all", "sp_file_line_read", "sp_nex_data_open", "sp_nex_data_read", "sp_nex_data_seek",
          "sp_nex_data_seek_fwd", "sp_nex_data_seek_bwd")
 NOT_HERE = ("sp_page_alloc", "sp_page_free", "sp_page_run_reserve", "sp_page_total")   # NextZXOS calls
+
+PLAYER = ("vt_sound.asm", "PT3PROM.asm")       # the PT3 player: desktop/vt_sound.c takes their place
 
 SOURCE_EXT = (".c", ".h", ".inc")
 
@@ -83,12 +85,16 @@ def write_names(path):
 # C for a host compiler
 # ---------------------------------------------------------------------------
 
-NAKED = re.compile(r"^[A-Za-z_][^\n;#/{}]*\([^;{}]*\)[^;{}]*\b__naked\b[^;{}]*\{.*?\b__endasm\s*;.*?^\}",
+NAKED = re.compile(r"^(?P<head>[A-Za-z_][^\n;#/{}]*?\b(?P<name>\w+)\s*\([^;{}]*\)[^;{}]*\b__naked\b[^;{}]*)\{"
+                   r"(?:[^{}]*?\b__asm\b(?P<asm>.*?)\b__endasm\s*;.*?^\}"
+                   r"|\s*__asm__\s*\((?P<text>(?:\s*\"[^\"\n]*\")+)\s*\)\s*;\s*\})",
                    re.MULTILINE | re.DOTALL)
+HALT = re.compile(r"\b__asm__\s*\(\s*\"\s*halt\s*(?:\\n)?\"\s*\)\s*;")
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 PORT_WRITE = r"(?<![\w.>])(%s)\s*([-+|&^]?)=(?!=)\s*([^;]*);"
 SFR = re.compile(r"^[ \t]*__sfr\s+(?:__banked\s+)?__at\s*\(?\s*(\w+)\s*\)?\s+(\w+)\s*;", re.MULTILINE)
-FIXED = re.compile(r"\*\s*\)\s*\(?\s*0x[0-9A-Fa-f]{3,4}[uU]?\b(?!\s*:)")
+FIXED = r"\*\s*\)\s*\(?\s*(?:0x[0-9A-Fa-f]{3,4}[uU]?%s)\b"
+ADDRESS_NAME = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+\(?0x[0-9A-Fa-f]{4}[uU]?\)?[ \t]*(?:/[/*].*)?$", re.MULTILINE)
 
 
 def blank(text):
@@ -103,24 +109,62 @@ def is_c_form(comment):
     return bool(re.search(r"\bin C\b", head)) and "{" in body
 
 
+def called(asm):
+    """The C function that an assembly body calls, when that is all it does:
+    register saves, one call and a return. None for any other body."""
+    found = None
+    for line in asm.splitlines():
+        line = line.partition(";")[0].strip()
+        m = re.match(r"call\s+_(\w+)$", line)
+        if m and not found:
+            found = m.group(1)
+        elif line and not re.match(r"(?:push|pop)\s+\w+$|ret$", line):
+            return None
+    return found
+
+
 def convert(text, name):
     """C source for the host compiler, with the line numbers of the original.
-    An assembly routine gives way to the C form in the comment after it. A
-    file that has SP_DESKTOP in it chooses its own code, and keeps it all."""
-    if re.search(r"\b__asm\b", text) and "SP_DESKTOP" not in text:
-        opened = []
-        text, removed = NAKED.subn(lambda m: blank(m.group(0)), text)
+    An assembly routine gives way to the C form in a comment after it, or to
+    the call that it makes. A file that has SP_DESKTOP in it chooses its own
+    code, and keeps it all."""
+    if re.search(r"\b(?:__asm|__asm__)\b", text) and "SP_DESKTOP" not in text:
+        routines = {}               # name -> what it calls, or None
+
+        def close_routine(m):
+            asm = m.group("asm")
+            if asm is None:
+                asm = "".join(re.findall(r"\"([^\"]*)\"", m.group("text"))).replace("\\n", "\n")
+            routines[m.group("name")] = called(asm)
+            return "\0%s\0%s\0%s" % (m.group("name"), m.group("head"), blank(m.group(0)[len(m.group("head")):]))
 
         def open_comment(m):
             c = m.group(0)
+            whole = re.match(r"/\*\s*(?:\w+[\s*]+)+(\w+)\([^;{}]*\)\s*\{.*\}\s*\*/$", c, re.DOTALL)
+            if whole and whole.group(1) in routines:        # /* void f(void) { ... } */
+                in_c.add(whole.group(1))
+                return c[2:-2]
             if not is_c_form(c):
                 return c
-            opened.append(c)
             head, _, body = c[2:-2].partition("\n\n")
+            in_c.update(n for n in routines if re.search(r"\b%s\s*\(" % n, body))
+            opened.append(c)
             return blank(head) + "\n\n" + body
-        text = COMMENT.sub(open_comment, text)
+
+        def finish_routine(m):
+            routine, head, rest = m.groups()
+            if routine in in_c or not routines[routine]:
+                return blank(head) + rest
+            result = "" if re.match(r"(?:static\s+)?void\s+\w", head) else " return 0;"
+            return "%s{ %s();%s }%s" % (head, routines[routine], result, rest)
+
+        in_c, opened = set(), []
+        text = HALT.sub("{ void intrinsic_halt(void); intrinsic_halt(); }", text)
+        text = COMMENT.sub(open_comment, NAKED.sub(close_routine, text))
+        text = re.sub(r"\0(\w+)\0([^\0]*)\0(\n*)", finish_routine, text)
         bare = COMMENT.sub("", text)
-        if (removed and not opened) or re.search(r"\b__asm\b", bare):
+        if re.search(r"\b(?:__asm|__asm__)\b", bare) or \
+                (not opened and any(n not in in_c and not c for n, c in routines.items())):
             raise DesktopError("%s has assembly with no C form. Put the C in \"#ifdef SP_DESKTOP\" and the "
                                "assembly in its #else (docs/desktop.md, \"Assembly\")" % name)
     ports = "|".join([r"IO_\w+"] + sorted({m.group(2) for m in SFR.finditer(text)}))
@@ -135,10 +179,12 @@ def convert(text, name):
     return re.sub(PORT_WRITE % ports, write, text)
 
 
-def fixed_addresses(text):
-    """The line numbers with a pointer made from a number, outside comments."""
+def fixed_addresses(text, names=()):
+    """The line numbers with a pointer made from a number, or from one of
+    names, which are defined as addresses. Comments do not count."""
+    fixed = re.compile(FIXED % "".join("|" + n for n in sorted(names)))
     bare = COMMENT.sub(lambda m: blank(m.group(0)), text)
-    return [i for i, line in enumerate(bare.splitlines(), 1) if FIXED.search(re.sub(r"//.*", "", line))]
+    return [i for i, line in enumerate(bare.splitlines(), 1) if fixed.search(re.sub(r"//.*", "", line))]
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +318,12 @@ def convert_tree(src, dst, compiled, out, told):
     says which .c files the build compiles; another one can still be included
     by them, so it goes too when it converts. told: whether to name the fixed
     addresses in the compiled files and headers."""
+    addresses = set()
+    for folder, _, names in os.walk(src) if told else ():
+        for name in names:
+            if name.endswith(SOURCE_EXT):
+                with open(os.path.join(folder, name), encoding="latin-1") as f:
+                    addresses.update(ADDRESS_NAME.findall(f.read()))
     for folder, folders, names in os.walk(src):
         folders.sort()
         for name in sorted(names):
@@ -288,7 +340,7 @@ def convert_tree(src, dst, compiled, out, told):
                     continue
                 raise
             if told and not spare and "SP_DESKTOP" not in text:
-                for line in fixed_addresses(text):
+                for line in fixed_addresses(text, addresses):
                     out.append("%s:%d: a fixed address. Use SP_PTR, or the desktop build stops there when it runs."
                                % (os.path.relpath(path), line))
             write_changed(os.path.join(dst, os.path.relpath(path, src)),
@@ -349,7 +401,7 @@ def library_parts(framework):
     return found, own
 
 
-def build(project, framework, out_dir, defines, sanitize, data_file, out):
+def build(project, framework, out_dir, defines, includes, sanitize, data_file, out):
     root = project.root
     build_dir = os.path.abspath(out_dir) if out_dir else os.path.join(root, "build", "desktop")
     gen = os.path.join(build_dir, "gen")
@@ -369,6 +421,8 @@ def build(project, framework, out_dir, defines, sanitize, data_file, out):
             elif f.endswith(".c"):
                 app_c.append(f)
             elif f.endswith(".asm"):
+                if os.path.basename(f) in PLAYER:
+                    continue
                 parts = read_asm(f, root)
                 if parts is None:
                     out.append("%s has code: the desktop build leaves it out" % os.path.relpath(f))
@@ -405,8 +459,10 @@ def build(project, framework, out_dir, defines, sanitize, data_file, out):
     cc = shlex.split(os.environ.get("CC", "cc"))
     clang = "clang" in " ".join(tool_output(cc + ["--version"], "no C compiler: %s does not run" % cc[0]))
     base = ["-std=gnu11", "-pthread", "-O2", "-g", "-Wall"] + (
-        ["-fsanitize=undefined", "-fno-sanitize=alignment"] if sanitize else [])    # packed data is not aligned
+        ["-fsanitize=undefined", "-fno-sanitize=alignment,shift-base"] if sanitize
+        else [])        # packed data is not aligned; zsdcc shifts negative numbers left
     next_like = base + ["-funsigned-char", "-fpack-struct", "-DSP_DESKTOP", "-DSP_L2_IRQ_ON",
+                        "-DSP_HOST_BORDER=%d" % (7 if project.type == "dotn" else 0),    # as .nexload or NextZXOS leaves it
                         "-Werror=implicit-function-declaration",
                         "-I" + os.path.join(desktop, "include"), "-I" + os.path.join(gen, "names"), "-I" + gen_lib,
                         "-include", "arch/zxn.h"]
@@ -415,7 +471,7 @@ def build(project, framework, out_dir, defines, sanitize, data_file, out):
                       "-Wno-void-pointer-to-int-cast", "-Wno-int-to-void-pointer-cast"]
     if project.core:
         next_like.append("-DSP_CORE_REQUIRED=0x%02X%02X%02X" % project.core)
-    next_like += ["-D" + d for d in defines]
+    next_like += ["-D" + d for d in defines] + ["-I" + os.path.join(root, d) for d in includes]
     name = program_name(root)
 
     units = []                          # (object, source, flags)
@@ -427,6 +483,7 @@ def build(project, framework, out_dir, defines, sanitize, data_file, out):
         units.append(("lib_" + rel, os.path.join(gen_lib, rel), next_like))
     for f in ("machine.c", "video.c", "ay.c", "files.c", "library.c"):
         units.append(("host_" + f, os.path.join(desktop, f), next_like))
+    units.append(("lib_vt_sound.c", os.path.join(desktop, "vt_sound.c"), next_like))     # linked when it is used
     units.append(("host_window.c", os.path.join(desktop, "window.c"),
                   base + sdl_flags + ["-DSP_HOST_TITLE=\"%s\"" % name]))
     units.append(("host_assets.c", os.path.join(gen, "assets.c"), base))

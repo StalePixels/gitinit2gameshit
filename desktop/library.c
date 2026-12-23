@@ -7,6 +7,7 @@
 
 #include "arch/zxn.h"
 #include "intrinsic.h"
+#include "df/df.h"
 #include "dma/dma.h"
 #include "irq/irq.h"
 #include "layer2/layer2.h"
@@ -43,6 +44,39 @@ uint8_t sp_dma_fill(void *dst, uint16_t len, uint8_t value)
         return SP_DMA_EINVAL;
     memset(dst, value, len);
     return SP_DMA_OK;
+}
+
+/* A buffer is a pointer of the computer, so its place cannot be wrong. */
+uint8_t sp_df_buf_bad(const void *buf, uint16_t size)
+{
+    (void)buf;
+    return size > 0x6000;
+}
+
+/* Loads into 16K bank page, page + 1. addr is a CPU address from 0xC000, as a
+ * number or from SP_PTR, or data with a C name, which has its own place here. */
+uint8_t sp_df_load_far(uint16_t id, uint8_t page, void *addr, uint16_t size)
+{
+    uintptr_t at = (uintptr_t)addr;
+    const uint8_t *p = addr;
+
+    if (p >= sp_host_ram && p < sp_host_ram + sizeof sp_host_ram) {
+        at = 0xC000 + ((p - sp_host_ram) & 0x1FFF);
+        if ((p - sp_host_ram) >> 13 == sp_host_nr[0x57])
+            at += 0x2000;
+    }
+    if (!sp_df_req.ready || at < 0xC000 || (at < 0x10000 && size > 0x10000 - at))
+        return 1;
+    sp_df_req.id = id;
+    sp_df_req.page = page;
+    sp_df_req.buf = at < 0x10000 ? sp_host_ram + page * 8192 + (at - 0xC000) : addr;
+    sp_df_req.size = size;
+    return sp_df_call(SP_DF_OP_FAR) != 0;
+}
+
+uint8_t sp_df_load_bank(uint16_t id, uint8_t bank)
+{
+    return sp_df_load_far(id, (uint8_t)(bank << 1), (void *)0xC000, 0x4000);
 }
 
 /* The byte at (x, y) of the displayed Layer 2, in 320x256 and in 256x192 mode. */

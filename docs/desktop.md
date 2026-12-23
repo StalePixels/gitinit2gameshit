@@ -21,13 +21,13 @@ Use it to work on a program with the computer's own debugger and checks. It does
 
 | Part | In the desktop build |
 |---|---|
-| Library folders | `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `zxn`; from `file`: `sp_dir_make_all`, `sp_file_line_read` and the `sp_nex_data` functions |
+| Library folders | `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `zxn`; from `file`: `sp_dir_make_all`, `sp_file_line_read` and the `sp_nex_data` functions |
 | Screen | The ULA screen with its border and ULANext, Layer 2 in its three modes, the tilemap, sprites with anchors and relatives, scrolling, clip windows, layer orders and blending |
-| Sound | The three AY chips, with their stereo modes |
+| Sound | The three AY chips, with their stereo modes. The PT3 player [vt_sound](https://github.com/stefanbylund/vt_sound): a project that lists `vt_sound.asm` and `PT3PROM.asm` gets the same player in C, which writes the same AY registers in each frame. |
 | Input | Keyboard, Kempston mouse, and two joypads as Kempston or MD pads |
 | Files | `esx_f_open`, `_close`, `_read`, `_write`, `_seek`, `_fgetpos`, `_sync`, `_fstat`, `_stat`, `_unlink`, `_mkdir` |
 
-The build stops with the names of the library functions that it does not have. These are the page allocation functions and `sp_page_total`, the other `file` functions, and the `cache`, `copper`, `df`, `esp`, `sound`, `uart` and `vidplayer` folders.
+The build stops with the names of the library functions that it does not have. These are the page allocation functions and `sp_page_total`, the other `file` functions, and the `cache`, `copper`, `esp`, `sound`, `uart` and `vidplayer` folders.
 
 The model has no LoRes, no Timex screen modes, no beeper and no DACs. It draws each frame once, from the registers as they are at line 192, so it does not show a change that a program makes in the middle of a frame. Set `SP_DESKTOP_TRACE=1` when you run the program to see each register and port that it uses and the model does not have.
 
@@ -35,7 +35,7 @@ The model has no LoRes, no Timex screen modes, no beeper and no DACs. It draws e
 
 `SP_DESKTOP` is defined in a desktop build.
 
-- **Fixed addresses.** Use `SP_PTR(0x6000)`, not `(uint8_t *)0x6000` ([mem.md](mem.md#fixed-addresses)). The build names each line that has the cast.
+- **Fixed addresses.** Use `SP_PTR(0x6000)`, not `(uint8_t *)0x6000` ([mem.md](mem.md#fixed-addresses)). The build names each line that has the cast, also with an address that has a name, as in `(uint8_t *)LOAD_BUF`.
 - **Pointers as numbers.** A pointer does not fit in a `uint16_t`. With clang the build stops at the cast; GCC warns. A `void *` that carries a small number, as the result of `sp_far16` can, is fine. To align a buffer, use `uintptr_t`, which has 16 bits on a Next: `(void *)(((uintptr_t)space + 31) & ~(uintptr_t)31)`.
 - **`int`.** It has 32 bits here and 16 on a Next. A sum or product of `uint8_t` or `uint16_t` values can wrap on a Next and not here. Store it in a `uint16_t`, or cast it, before you compare it.
 - **Interrupts.** The frame interrupt comes when the program waits: when it reads the active line, the keyboard or `SP_SYSVAR_FRAMES`, or halts. A program that does none of these for the length of a frame is interrupted where it is, as on a Next. So the rules for a handler are the same: it puts back each MMU slot that it changes, and a variable that it shares is `volatile`.
@@ -44,6 +44,12 @@ The model has no LoRes, no Timex screen modes, no beeper and no DACs. It draws e
 ### Assembly
 
 The library's assembly routines have a C form in a comment, and the desktop build compiles that. A project's own routine can carry one in the same way: a comment after the routine, with "in C" in its first paragraph, then an empty line, then the code.
+
+Three more forms need no change:
+
+- A comment that is the whole function in C: `/* void *tick(void) { vt_play(); return 0; } */`.
+- A routine that only saves registers with `push` and `pop`, makes one `call _name`, and returns. The desktop build calls `name()`.
+- `__asm__("halt")`, which becomes `intrinsic_halt()`.
 
 A file can also choose for itself. The build leaves a file with `SP_DESKTOP` in it as it is:
 
@@ -60,6 +66,14 @@ An `.asm` file with only data (`BINARY`, `defb`, `defw`, `defs`) works, in main 
 ## Files
 
 File names are relative to the folder that the program starts in, or to `SP_DESKTOP_FILES` when that is set. A drive letter and a leading `/` are taken off. `errno` has esxDOS's numbers, as on a Next.
+
+The data that `sp.py nex append` puts after a NEX is a file of its own here, with the program's name and `.data`. `sp.py desktop build --data FILE` makes it. The `sp_nex_data` functions and `df` read it.
+
+`sp_df_load_far` takes its address as `SP_PTR(0xC000)`, or as the C name of data in the bank. The load goes to the place that the argument names: into the bank's pages for `SP_PTR`, and into the named data for a name. Read it back in the same way.
+
+## At the start
+
+The registers have the values that `.nexload` gives a NEX: Layer 2 at bank 9, the fallback colour black, sprites on, 28 MHz, TurboSound on.
 
 ## Characters
 
