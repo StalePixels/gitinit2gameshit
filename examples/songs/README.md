@@ -16,6 +16,8 @@ The comments at the top of each song say what each channel plays. Compile one fr
 ../../tools/sp.py trk compile ode_to_joy.spm --out tunes.bin
 ```
 
-## Credits
+## Licence and credits
+
+The songs have the framework's licence, MIT: see [LICENSE](../../LICENSE).
 
 The arrangements are by Stale Pixels. They quote works by Ludwig van Beethoven, Erik Satie, Scott Joplin, Johann Sebastian Bach and Wolfgang Amadeus Mozart, which are out of copyright. The `credit` line in each song names its work. A program that plays one shows that line in its credits.
