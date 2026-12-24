@@ -1,6 +1,6 @@
 # tools
 
-`tools/sp.py` is the framework's command line tool. It makes new projects, adds banks to them, and adds library functions to their file lists. It also runs the framework's `make check`, the graphics conversion commands of `tools/sp_gfx.py`, and the sample conversion commands of `tools/sp_snd.py`.
+`tools/sp.py` is the framework's command line tool. It makes new projects, adds banks to them, and adds library functions to their file lists. It also runs the framework's `make check`, the graphics conversion commands of `tools/sp_gfx.py`, the sample conversion commands of `tools/sp_snd.py`, and the song compiler of `tools/sp_trk.py`.
 
 The framework is the git repository `gitinit2gameshit` (Git Init to Games Hit). In this page, `path/to/gitinit2gameshit` means your checkout of it, whatever its folder is called.
 
@@ -346,7 +346,7 @@ It then reads each `.c` file in the lists, library files included, and reports e
 
 - a list whose bank or page has no name in any link map, because no build links it. The audit prints the names of those lists. A list is audited with the first map that links it, so a bank that only a variant links is checked against the variant's map;
 - uses of names in main memory, which every bank can reach;
-- names inside the arguments of `sp_far16`, `sp_far16_ptr`, `sp_far16_u8`, `sp_far8` and `sp_far8_ptr`, which map the bank or page for the call;
+- names inside the arguments of `sp_far16`, `sp_far16_ptr`, `sp_far16_u8`, `sp_far8` and `sp_far8_ptr`, which map the bank or page for the call, and of `sp_trk_init`, which takes the function that the player calls in the music bank;
 - in a function that the same file passes as `fn` to `sp_data16`, `sp_data16_ptr` or `sp_data16_u8`, every name that the function does not call. The data bank is at 0xC000 to 0xFFFF for the call, so its data is at its own address. A call from the function to a function in a bank is reported. A function that `sp_data8` calls gets no such exception, because the page is at 0xE000 to 0xFFFF and its data is at `SP_DATA8_PTR(p)`, not at its own address;
 - the address of an array that the same file declares `extern` with `[]`: its name with no `[` after it and no `*` before it, as in `upload(tiles_bin)`, `{ 21, tiles_bin }`, `SP_DATA8_PTR(tiles_bin)` or `sp_peek(SP_DATA_OFS(tiles_bin) + i, page)`. The address only names the data. A read of the data, such as `tiles_bin[i]` or `*tiles_bin`, is reported;
 - names at file level outside braces, such as `extern` declarations, prototypes and an initialiser without braces;
@@ -455,6 +455,32 @@ prescaler 124 (SP_SND_PRESCALER(7042)) plays them at 7056 Hz
 
 An error prints one line, `sp.py snd: error: ...`, and exits with status 1. A usage error, such as a `--rate` out of range, exits with status 2.
 
+### sp.py trk
+
+```
+sp.py trk compile SONG --out FILE
+```
+
+The song compiler for the `tracker` folder's player ([tracker.md](tracker.md)). `sp.py trk` passes everything after `trk` unchanged to `tools/sp_trk.py`, and exits with the exit status that it returns. `sp.py trk --help` is the help of `sp_trk.py`. `python3 tools/sp_trk.py compile ...` runs the same command on its own. When `tools/sp_trk.py` is not there, `sp.py trk` stops with the error `the trk commands are not installed`.
+
+`compile` reads one song, a `.spm` text file, and writes the data of all its tunes. [tracker.md](tracker.md#the-song) describes the song, and [tracker.md](tracker.md#the-data) the data.
+
+- The tunes get their numbers from their order in the song, 1 for the first.
+- A program compiles its songs with the `sp.py` of the framework version that it uses.
+- The head lines `title`, `by` and `credit` do not change the data.
+- The data is at most 16384 bytes. It shares its bank with the player and the program's effects, and the link stops when they do not fit together.
+
+It prints the size of the data and the number, name and chips of each tune:
+
+```
+$ sp.py trk compile music/mygame.spm --out build/gen/tunes.bin
+wrote build/gen/tunes.bin: 6683 bytes
+tune 1: title, 3 chips
+tune 2: level, 2 chips
+```
+
+An error prints `sp.py trk: error: ...`, with the song and the line where it has one, and exits with status 1. Nothing is written then. A usage error, such as no `--out`, exits with status 2.
+
 ### Options for every command
 
 - `-C DIR`: run as if `sp.py` was started in `DIR`. `sp.py -C mygame bank list` is the same as `cd mygame; sp.py bank list`. With `new`, the new directory is made inside `DIR`.
@@ -486,6 +512,7 @@ An error prints one line, `sp.py snd: error: ...`, and exits with status 1. A us
 | `core version ...` | `core set` was given a version that is not `MAJOR.MINOR.SUB`, or one with a number out of range. |
 | `the gfx commands are not installed` | `tools/sp_gfx.py` is missing. |
 | `the snd commands are not installed` | `tools/sp_snd.py` is missing. |
+| `the trk commands are not installed` | `tools/sp_trk.py` is missing. |
 | `... is outside the project` | `asset add` was given a file outside the project directory. |
 | `symbol ... is already used` | Another asset has that C name. Use `--symbol`. |
 | `no asset ...` | `asset remove` found no such asset in that list. |

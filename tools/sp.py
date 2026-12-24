@@ -1400,7 +1400,7 @@ def cmd_asset_remove(args, out):
 
 
 MAP_LINE = re.compile(r"^_(\w+)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*addr,\s*public,[^,]*,\s*([^,]*),\s*([^,]*),")
-FAR_CALL = re.compile(r"\bsp_far(?:16|8)(?:_ptr|_u8)?\s*\(")
+FAR_CALL = re.compile(r"\b(?:sp_far(?:16|8)(?:_ptr|_u8)?|sp_trk_init)\s*\(")
 DATA16_CALL = re.compile(r"\bsp_data16(?:_ptr|_u8)?\s*\(")
 NEXT_CHAR = re.compile(r"\s*(\S?)")
 
@@ -2218,8 +2218,23 @@ def cmd_snd(args, out):
         raise SpGfxExit(code)
 
 
+@command("trk", help="song compiler commands (docs/tools.md); \"sp.py trk --help\" lists them",
+         args=[(("rest",), {"nargs": argparse.REMAINDER, "metavar": "ARGS"})], add_help=False)
+def cmd_trk(args, out):
+    """Hands its arguments to sp_trk.main(argv), from sp_trk.py beside sp.py."""
+    if not os.path.isfile(os.path.join(TOOLS_DIR, "sp_trk.py")):
+        raise SpError("the trk commands are not installed: %s has no sp_trk.py" % TOOLS_DIR)
+    if TOOLS_DIR not in sys.path:
+        sys.path.insert(0, TOOLS_DIR)
+    sys.dont_write_bytecode = True      # no __pycache__ folder in the framework's tools/
+    import sp_trk
+    code = sp_trk.main(list(args.rest))
+    if code:
+        raise SpGfxExit(code)
+
+
 class SpGfxExit(Exception):
-    """sp_gfx.main or sp_snd.main returned a non-zero exit code; it has printed its own message."""
+    """sp_gfx.main, sp_snd.main or sp_trk.main returned a non-zero exit code; it has printed its own message."""
 
 
 # ---------------------------------------------------------------------------
@@ -2246,11 +2261,11 @@ def run_git(argv, cwd):
 def main(argv=None):
     parser = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
-    # Everything after "gfx" belongs to sp_gfx, and after "snd" to sp_snd,
-    # options such as --help included.
+    # Everything after "gfx" belongs to sp_gfx, after "snd" to sp_snd, and
+    # after "trk" to sp_trk, options such as --help included.
     i = 2 if argv[:1] == ["-C"] else 0
     passthrough = None
-    if argv[i:i + 1] in (["gfx"], ["snd"]):
+    if argv[i:i + 1] in (["gfx"], ["snd"], ["trk"]):
         argv, passthrough = argv[:i + 1], argv[i + 1:]
     args = parser.parse_args(argv)
     if passthrough is not None:

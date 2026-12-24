@@ -21,9 +21,9 @@ Use it to work on a program with the computer's own debugger and checks. It does
 
 | Part | In the desktop build |
 |---|---|
-| Library folders | `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `zxn`; from `file`: `sp_dir_make_all`, `sp_file_line_read` and the `sp_nex_data` functions |
+| Library folders | `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `tracker`, `zxn`; from `file`: `sp_dir_make_all`, `sp_file_line_read` and the `sp_nex_data` functions |
 | Screen | The ULA screen with its border and ULANext, Layer 2 in its three modes, the tilemap, sprites with anchors and relatives, scrolling, clip windows, layer orders and blending |
-| Sound | The three AY chips, with their stereo modes. The PT3 player [vt_sound](https://github.com/stefanbylund/vt_sound): a project that lists `vt_sound.asm` and `PT3PROM.asm` gets the same player in C, which writes the same AY registers in each frame. |
+| Sound | The three AY chips, with their stereo modes. The `tracker` folder plays its tunes with the C form of its player, and with the program's effects. The PT3 player [vt_sound](https://github.com/stefanbylund/vt_sound): a project that lists `vt_sound.asm` and `PT3PROM.asm` gets the same player in C, which writes the same AY registers in each frame. |
 | Input | Keyboard, Kempston mouse, and two joypads as Kempston or MD pads |
 | Files | `esx_f_open`, `_close`, `_read`, `_write`, `_seek`, `_fgetpos`, `_sync`, `_fstat`, `_stat`, `_unlink`, `_mkdir` |
 

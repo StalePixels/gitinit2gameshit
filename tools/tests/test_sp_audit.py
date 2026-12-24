@@ -81,6 +81,9 @@ class AuditTests(unittest.TestCase):
     def test_far_call(self):
         self.assertPasses("void main(void) { sp_far16(gfx_draw, SP_BANK16(40)); }\n")
 
+    def test_effects_function_of_the_tracker(self):
+        self.assertPasses("void main(void) { sp_trk_init(SP_BANK16(40), gfx_draw); }\n")
+
     def test_data16_fn_reads_bank_data(self):
         self.assertPasses("static void *copy(void)\n{\n    buf[0] = tiles_bin[3];\n"
                           "    buf[1] = tiles_bin_size;\n    return 0;\n}\n"

@@ -25,7 +25,8 @@ Z88DK_HEADERS = ("libsrc/newlib/target/zxn/config_zxn.h",
                  "include/_DEVELOPMENT/common/input/input_zx.h")
 
 # The library folders and files that the desktop build has.
-FOLDERS = ("df", "draw", "dma", "input", "irq", "layer2", "mem", "palette", "rand", "sprite", "text", "tilemap", "zxn")
+FOLDERS = ("df", "draw", "dma", "input", "irq", "layer2", "mem", "palette", "rand", "sprite", "text", "tilemap", "tracker",
+           "zxn")
 FILES = ("sp_dir_make_all", "sp_file_line_read", "sp_nex_data_open", "sp_nex_data_read", "sp_nex_data_seek",
          "sp_nex_data_seek_fwd", "sp_nex_data_seek_bwd")
 NOT_HERE = ("sp_page_alloc", "sp_page_free", "sp_page_run_reserve", "sp_page_total")   # NextZXOS calls
