@@ -1,0 +1,139 @@
+spm 1
+title Ode to Joy
+by Stale Pixels
+credit Quotes the Ode to Joy, from the Symphony No. 9 by Ludwig van Beethoven (1770-1827)
+
+; Ode to Joy, from the Symphony No. 9 by Ludwig van Beethoven (1770-1827), 1824.
+;
+; A short song to open, play and change. The melody is Beethoven's. The second voice, the chords,
+; the bass, the drums and the sounds are new.
+;
+;   B1  the melody            B0  its echo
+;   A1  the second voice      C1  the melody, one octave lower
+;   A0  short chords          C0  long chords
+;   B2  the bass              A2  drums       C2  hats
+;
+; The melody has four lines, and each section adds parts under it. Things to try: another
+; instrument for the melody, another number after "tempo", other chords in a {strum ...} list,
+; or a section less.
+;
+; w is a bar, h half a bar, q a beat, e half a beat.
+
+; ============ The sounds
+
+; Chords, in semitones from the written note, which is the lowest one.
+chord major   0 4 7
+chord minor   0 3 7
+chord seventh 0 4 10        ; without its fifth
+
+instrument trumpet          ; the melody
+  steps 11 13 15*10 / 14*200
+  release 3
+  vibrato 18 8
+instrument flute            ; the second voice, and the echo
+  steps 8 11 13*8 / 12*200
+  release 4
+  vibrato 22 8
+instrument strum            ; short chords
+  steps 15 14*3 12*3 10*3 7*3 4*4 / 0*200
+  release 1
+  chord 1
+instrument cushion          ; long chords
+  steps 6 8 10 11*4 / 10*200
+  release 5
+  chord 2
+instrument bass
+  steps 15+12 15*6 14*10 / 12*200
+  release 2
+
+; Drums. Each one is a sound that falls or hisses, and the written note sets how low it starts.
+instrument kick
+  steps 15+28 15+17 15+9 14+4 12 9-3 5-5 / 0*200
+  release 1
+instrument snare
+  steps 15+10n4 14+4n7 13n8x*2 10n9x*2 7n10x*2 3n11x*2 / 0*200
+  release 1
+instrument hat
+  steps 13n1x 10n1x 6n1x 3n1x / 0*200
+  release 1
+
+tune ode chips 3
+
+; ============ The melody, a line of the song in each pattern
+
+pattern melody_1 bar w
+  F#4:q F#4 G4 A4 | A4 G4 F#4 E4 | D4 D4 E4 F#4 | F#4:q. E4:e E4:h |
+pattern melody_2 bar w
+  F#4:q F#4 G4 A4 | A4 G4 F#4 E4 | D4 D4 E4 F#4 | E4:q. D4:e D4:h |
+pattern melody_3 bar w
+  E4:q E4 F#4 D4 | E4 F#4:e G4 F#4:q D4 | E4 F#4:e G4 F#4:q E4 | D4 E4 A3 F#4 |
+; the same as line 2, but its first note came a beat early, at the end of line 3
+pattern melody_4 bar w
+  -:q F#4 G4 A4 | A4 G4 F#4 E4 | D4 D4 E4 F#4 | E4:q. D4:e D4:h |
+
+; ============ The second voice: the same rhythm, a little lower
+
+pattern second_voice_1 bar w
+  D4:q D4 E4 F#4 | F#4 E4 C#4 C#4 | B3 B3 C#4 D4 | D4:q. C#4:e C#4:h |
+pattern second_voice_2 bar w
+  D4:q D4 E4 F#4 | F#4 E4 C#4 C#4 | B3 B3 C#4 D4 | C#4:q. A3:e A3:h |
+pattern second_voice_3 bar w
+  C#4:q C#4 D4 A3 | C#4 D4:e E4 D4:q B3 | C#4 D4:e E4 C#4:q A#3 | B3 B3 E3 D4 |
+
+; ============ Half a bar of each part, written on C. A section moves it to each chord:
+; {bass D A} plays the pattern bass on D and then on A, and {strum D Bm A7} takes
+; strumM for D, strumm for Bm and strum7 for A7.
+
+pattern bass_slow
+  C2:h
+pattern bass
+  C2:q C3:e C2
+pattern strumM
+  r:e C4.major r C4.major
+pattern strumm
+  r:e C4.minor r C4.minor
+pattern strum7
+  r:e C4.seventh r C4.seventh
+pattern longM
+  C4.major:h
+pattern longm
+  C4.minor:h
+pattern long7
+  C4.seventh:h
+
+; ============ Drums, a bar each
+
+pattern drums bar w
+  @kick C2:q @snare C3 @kick C2:e C2 @snare C3:q |
+pattern drum_fill bar w
+  @kick C2:q @snare C3 @snare C3:e C3 C3:s C3 C3 C3 |
+pattern hats bar w
+  ( @hat v12 C5:e v9 C5 )*4 |
+
+; ============ The song
+
+section melody_alone 8w tempo 2 loop
+  B1 @trumpet v15 melody_1 melody_2
+
+section add_bass 8w
+  B1 @trumpet v15 melody_3+12 melody_4+12
+  A0 @cushion v13 {long A D A Bm A F#7 E7 A7} {long D D D A Bm D A7 D}
+  B2 @bass v13 {bass_slow A D A B A F# E A} {bass_slow D D D A B D A D}
+
+section add_drums 16w
+  B1 @trumpet v15 melody_1+12 melody_2+12 melody_3+12 melody_4+12
+  A0 @strum v14 {strum D D D A Bm D D A} {strum D D D A Bm D A7 D} {strum A D A Bm A F#7 E7 A7} {strum D D D A Bm D A7 D}
+  B2 @bass v14 {bass D D D A B D D A} {bass D D D A B D A D} {bass A D A B A F# E A} {bass D D D A B D A D}
+  A2 @kick v14 drums*7 drum_fill drums*7 drum_fill
+  C2 @hat v13 hats*16
+
+section everybody 16w
+  B1 @trumpet v15 melody_1+12 melody_2+12 melody_3+12 melody_4+12
+  B0 echo e. @flute v12 melody_1+12 melody_2+12 melody_3+12 melody_4+12
+  A1 @flute v14 second_voice_1+12 second_voice_2+12 second_voice_3+12 second_voice_2+12
+  C1 @trumpet v13 melody_1 melody_2 melody_3 melody_4
+  A0 @strum v15 {strum D D D A Bm D D A} {strum D D D A Bm D A7 D} {strum A D A Bm A F#7 E7 A7} {strum D D D A Bm D A7 D}
+  C0 @cushion v14 {long D D D A Bm D D A} {long D D D A Bm D A7 D} {long A D A Bm A F#7 E7 A7} {long D D D A Bm D A7 D}
+  B2 @bass v15 {bass D D D A B D D A} {bass D D D A B D A D} {bass A D A B A F# E A} {bass D D D A B D A D}
+  A2 @kick v15 drums*7 drum_fill drums*7 drum_fill
+  C2 @hat v14 hats*16

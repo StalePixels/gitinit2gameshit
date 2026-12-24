@@ -1,0 +1,399 @@
+spm 1
+title Turkish March
+by Stale Pixels
+credit Quotes the Rondo alla Turca, from the Piano Sonata No. 11 by Wolfgang Amadeus Mozart (1756-1791)
+
+; The Turkish March (Rondo alla Turca), the last movement of the Piano Sonata
+; No. 11 by Wolfgang Amadeus Mozart (1756-1791), about 1783, as synth pop.
+;
+; The melodies are Mozart's, with some repeats left out and a shorter ending, and the chords
+; follow his left hand. The bass, the drums, the broken chords, the sounds and the start are new.
+;
+; Look at how sections share their parts: a chord pattern of half a bar is written once and moved
+; to each chord, and the chorus comes four times with the same patterns. Look at the section
+; quiet too, where the drums stop and one instrument changes the mood.
+;
+;   B1  the melody                    B0  its echo
+;   A1  chords                        C1  the melody again, on the right
+;   A0  long chords                   C0  broken chords
+;   B2  the bass   A2  bass drum and snare   C2  hats, claps and cymbals
+;
+; w is a bar of 4/4, h half a bar, q a beat, s a quarter of a beat. The march is in 2/4,
+; so half a bar here is a bar of Mozart's. Each of its parts starts one beat early: the
+; last beat of a section has the patterns with the name lead_in.
+
+; ============ The sounds
+
+; Chords, in semitones from the written note, which is the lowest one.
+chord major   0 4 7
+chord minor   0 3 7
+chord seventh 0 4 10        ; without its fifth
+chord dim     0 3 6
+
+; --- the melody
+instrument lead             ; a synthesizer
+  steps 15+12 15 14*6 13*8 / 12*200
+  release 2
+  vibrato 14 7
+instrument lead_wide        ; the same a little out of tune, for the other side
+  steps 13+12 14 13*6 12*8 / 11*200
+  release 2
+  vibrato 14 7
+  detune 1
+instrument glass            ; short and high
+  steps 14+12 14*2 12*2 10*3 8*4 6*5 4*6 2*8 / 0*200
+  release 2
+instrument echo
+  steps 13*4 12*6 / 11*200
+  release 3
+
+; --- chords
+instrument stab             ; short
+  steps 14 14 12*2 10*2 8*3 5*3 2*3 / 0*200
+  release 1
+  chord 1
+instrument pad              ; long
+  steps 6 8 9 10 11*4 / 11*200
+  release 4
+  chord 1
+instrument arp              ; one note of the chord at a time
+  steps 13 13 12 11 9 8 6 5 3 / 0*200
+  release 1
+
+; --- bass
+instrument synth_bass
+  steps 15+12 15*2 14*3 13*3 11*4 9*5 / 7*200
+  release 1
+
+; --- drums
+instrument kick
+  steps 15+30 15+20 15+12 15+6 14+2 13 10-3 6-5 / 0*200
+  release 1
+instrument snare
+  steps 15+12n5 15+6n7 14n8 13n9x 11n9x 9n10x 7n10x 5n11x 3n12x / 0*200
+  release 1
+instrument clap
+  steps 13n8x 5n8x 13n8x 4n8x 14n9x*2 11n9x*2 7n10x*2 3n10x*2 / 0*200
+  release 1
+instrument hat
+  steps 13n1x 10n1x 6n2x / 0*200
+  release 1
+instrument open_hat
+  steps 14n1x*2 12n1x*2 10n1x*3 7n2x*3 4n2x*2 / 0*200
+  release 1
+instrument tom
+  steps 15+10 15+6 15+3 14+1 12 10-1 7-2 4-3 / 0*200
+  release 1
+instrument cymbal           ; noise that the chip's envelope fades, so not for the first chip
+  steps 15n4xe*2 15n2xe*70 / 0*200
+  release 1
+  envelope 0 9000
+
+tune march chips 3
+
+; ============ Melody 1, in A minor
+
+pattern lead_in_1
+  B4:s A4 G#4 A4
+pattern melody_1a bar h
+  C5:e r D5:s C5 B4 C5 | E5:e r F5:s E5 D#5 E5 | B5 A5 G#5 A5 B5 A5 G#5 A5 | C6:q A5:e C6 |
+; the two short notes before each B are Mozart's grace notes
+pattern melody_1b bar h
+  G5:1 A5 B5:4 A5:e G5 A5 | G5:1 A5 B5:4 A5:e G5 A5 | G5:1 A5 B5:4 A5:e G5 F#5 | E5:q
+; the second voice, under melody_1b
+pattern under_1b bar h
+  r:e F#5 E5 F#5 | r F#5 E5 F#5 | r F#5 E5 D#5 | B4:q
+; melody 1 when it comes back, with the end in A minor
+pattern melody_1c bar h
+  C5:e r D5:s C5 B4 C5 | E5:e r F5:s E5 D#5 E5 | B5 A5 G#5 A5 B5 A5 G#5 A5 | C6:e r A5 B5 |
+  C6 B5 A5 G#5 | A5 E5 F5 D5 | C5:q B4:u C5 B4 C5 B4 A4:1 B4 | A4:q
+
+; ============ Melody 2, in C major and then in A minor
+
+pattern lead_in_2
+  E5:e F5
+pattern melody_2 bar h
+  G5:e G5 A5:s G5 F5 E5 | D5:q E5:e F5 | G5 G5 A5:s G5 F5 E5 | D5:q C5:e D5 |
+  E5 E5 F5:s E5 D5 C5 | B4:q C5:e D5 | E5 E5 F5:s E5 D5 C5 | B4:q
+pattern lead_in_2_under
+  C5:e D5
+pattern melody_2_under bar h
+  E5:e E5 E5:q | B4:q C5:e D5 | E5 E5 E5:q | B4:q A4:e B4 |
+  C5 C5 C5:q | G#4:q A4:e B4 | C5 C5 C5:q | G#4:q
+
+; ============ The chorus, in A major
+
+pattern lead_in_chorus
+  A5:e B5
+pattern chorus bar h
+  C#6:q A5:e B5 | C#6 B5 A5 G#5 | F#5 G#5 A5 B5 | G#5 E5 A5 B5 |
+  C#6:q A5:e B5 | C#6 B5 A5 G#5 | F#5 B5 G#5 E5 | A5:q
+; the second time, each note is followed by the same note an octave higher
+pattern lead_in_chorus_fast
+  A4:s A5 B4 B5
+pattern chorus_fast bar h
+  C#5:s C#6 r:e A4:s A5 B4 B5 | C#5 C#6 B4 B5 A4 A5 G#4 G#5 | F#4 F#5 G#4 G#5 A4 A5 B4 B5 | G#4 G#5 E4 E5 A4 A5 B4 B5 |
+  C#5 C#6 r:e A4:s A5 B4 B5 | C#5 C#6 B4 B5 A4 A5 G#4 G#5 | F#4 F#5 B4 B5 G#4 G#5 E4 E5 | A4 A5 r:e
+
+; ============ The running part, in F sharp minor and in A major
+
+pattern lead_in_run
+  C#6:s D6 C#6 B5
+pattern run_1a bar h
+  A5:s B5 A5 G#5 F#5 A5 G#5 F#5 | F5 F#5 G#5 F5 C#5 D#5 F5 C#5 | F#5 F5 F#5 G#5 A5 G#5 A5 B5 |
+pattern run_1b bar h
+  C#6:s C6 C#6 C6 C#6 D6 C#6 B5 | A5 B5 A5 G#5 F#5 A5 G#5 F#5 | E5 F#5 G#5 E5 C#5 D#5 E5 C#5 | D#5 E5 F#5 D#5 C5 C#5 D#5 C5 | C#5:q
+pattern lead_in_run_2
+  E5:s D5 C#5 B4
+pattern run_2 bar h
+  A4:s B4 C#5 D5 E5 F#5 G#5 A5 | A5 G#5 F#5 E5 E5 D5 C#5 B4 | A4 B4 C#5 D5 E5 F#5 G#5 A5 | A#5:e B5 E5:s D5 C#5 B4 |
+  A4 B4 C#5 D5 E5 F#5 G#5 A5 | A5 G#5 F#5 E5 E5 D5 C#5 B4 | C#5 E5 A4 C#5 B4 D5 G#4 B4 | A4:q
+pattern run_1c bar h
+  C#6:s C6 C#6 C6 C#6 C6 C#6 A#5 | D6 C#6 D6 C#6 D6 C#6 D6 C#6 | D6 C#6 B5 A5 G#5 A5 B5 G#5 | A5 B5 C#6 F#5 F5 F#5 G#5 F5 | F#5:q
+
+; ============ The big finish, in A major
+
+pattern lead_in_finish
+  C#6:e. C#6:s
+pattern finish_a bar h
+  C#6:h | C#6 | D6:s C#6 B5 C#6 D6 C#6 B5 C#6 | D6:h |
+pattern finish_b bar h
+  C#6:e C#6 C#6 C#6 | B5:q. E6:e |
+pattern finish_c bar h
+  C#6:h | B5:e B5 B5 B5 |
+pattern finish_d bar h
+  A5:q. C#6:e | A5 C#6 A5 E6 | A5:q A5 | A5 r |
+
+; ============ Accompaniment: half a bar each, written on C. A section moves it to
+; each chord: {bass Am E} plays bass on A and then on E, and {stab C Am} takes stabM
+; for C and stabm for Am.
+
+pattern bass
+  C2:e C3 C2 C3
+pattern bass_simple
+  C2:e r C3 r
+pattern stabM
+  r:e C4.major r C4.major
+pattern stabm
+  r:e C4.minor r C4.minor
+pattern stab7
+  r:e C4.seventh r C4.seventh
+pattern padM
+  C4.major:h
+pattern padm
+  C4.minor:h
+pattern pad7
+  C4.seventh:h
+pattern arpM
+  C5:s G4 E4 G4 C5 G4 E4 G4
+pattern arpm
+  C5:s G4 Eb4 G4 C5 G4 Eb4 G4
+pattern arp7
+  C5:s Bb4 E4 Bb4 C5 Bb4 E4 Bb4
+
+; the bars of the chorus in which the chords change on each beat: D and D sharp, then D and E
+pattern turn_1_bass
+  D2:e D3 D#2 D#3
+pattern turn_1_stab
+  r:e D4.major r D#4.dim
+pattern turn_1_pad
+  D4.major:q D#4.dim
+pattern turn_1_arp
+  D5:s A4 F#4 A4 D#5 A4 F#4 A4
+pattern turn_2_bass
+  D2:e D3 E2 E3
+pattern turn_2_stab
+  r:e D4.major r E4.major
+pattern turn_2_pad
+  D4.major:q E4.major
+pattern turn_2_arp
+  D5:s A4 F#4 A4 E5 B4 G#4 B4
+; the same for the ends of run_2 and run_1c
+pattern turn_3_bass
+  A2:e F#2 D2 E2
+pattern turn_3_stab
+  r:e A3.major r E4.major
+pattern turn_3_arp
+  A4:s E4 C#4 E4 D4 F#4 B4 E4
+pattern turn_4_bass
+  C#2:e C#3 C#2 C#3
+pattern turn_4_stab
+  r:e F#4.minor r C#4.major
+pattern turn_4_arp
+  F#5:s C#5 A4 C#5 F5 C#5 G#4 C#5
+
+; the bars of melody_1c in which the chords change on each beat
+pattern close_bass bar h
+  E2:e E3 D2 D3 | C2 C3 D2 D3 | E2 E3 E2 E3 | A2 A2 A2:q |
+pattern close_stab bar h
+  r:e A4.minor r G#4.dim | r A4.minor r F4.dim | r A4.minor r E4.major | r A4.minor r:q |
+pattern close_pad bar h
+  A4.minor:q G#4.dim | A4.minor D4.minor | A4.minor E4.major | A4.minor:h |
+pattern close_arp bar h
+  E5:s C5 A4 C5 D5 B4 G#4 B4 | E5 C5 A4 C5 F5 D5 A4 D5 | E5 C5 A4 C5 E5 B4 G#4 B4 | A4 C5 E5 A5 r:q |
+
+; ============ Drums
+
+pattern kick_only
+  @kick C2:q C2
+pattern beat bar w
+  @kick C2:q @snare C3 @kick C2 @snare C3 |
+pattern beat_busy bar w
+  @kick C2:q @snare C3:e @kick C2:s C2 @kick C2:q @snare C3:e. @kick C2:s |
+pattern fill bar w
+  @kick C2:q @snare C3 @tom C4:s C4 A3 A3 F3 F3 @snare C3 C3 |
+pattern stop bar w
+  @kick C2:q @snare C3 @kick C2:e @snare C3 r:q |
+pattern hats bar w
+  ( @hat v12 C5:e @open_hat v11 C5 )*4 |
+pattern hats_fast bar w
+  ( @hat v13 C5:s v9 C5 @open_hat v12 C5:e )*4 |
+pattern cymbal_then_hats bar w
+  @cymbal C5:h @hat v12 C5:e @open_hat v11 C5 @hat v12 C5 @open_hat v11 C5 |
+pattern claps bar w
+  @hat v12 C5:e C5 @clap v13 C5 @hat C5 C5 C5 @clap v13 C5 @hat C5 |
+pattern cymbal_then_claps bar w
+  @cymbal C5:q @clap v13 C5:e @hat C5 C5 C5 @clap v13 C5 @hat C5 |
+
+; ============ The song
+
+pattern wait_for_lead_in
+  r:7q
+
+section intro 2w tempo 2 loop
+  B1 @lead v14 wait_for_lead_in lead_in_1
+  C0 @arp v13 {arp Am*4}
+  B2 @synth_bass v13 {bass_simple Am*4}
+  A2 @kick v13 kick_only*4
+
+section melody_1 4w
+  B1 @lead v14 melody_1a melody_1b lead_in_1
+  B0 echo e. @echo v12 melody_1a melody_1b lead_in_1
+  C0 @arp v12 {arp Am Am Am Am Em Em B7 E}
+  B2 @synth_bass v14 {bass_simple Am Am Am Am Em Em B7 E}
+  A2 @kick v14 kick_only*8
+  C2 @hat v11 hats*4
+
+section melody_1_again 4w
+  B1 @lead v15 melody_1a melody_1b lead_in_2
+  B0 echo e. @echo v12 melody_1a melody_1b lead_in_2
+  A1 @stab v13 {stab Am Am Am Am Em Em B7 E}
+  C1 @glass v13 melody_1a under_1b lead_in_2_under
+  A0 @pad v13 {pad Am Am Am Am Em Em B7 E}
+  C0 @arp v13 {arp Am Am Am Am Em Em B7 E}
+  B2 @synth_bass v14 {bass Am Am Am Am Em Em B7 E}
+  A2 @kick v14 beat*3 fill
+  C2 @hat v13 hats*4
+
+section melody_2 4w
+  B1 @lead v15 melody_2 lead_in_1
+  B0 echo e. @echo v12 melody_2 lead_in_1
+  A1 @stab v14 {stab C G C G Am E Am E}
+  C1 @lead_wide v13 melody_2_under lead_in_1
+  A0 @pad v13 {pad C G C G Am E Am E}
+  C0 @arp v13 {arp C G C G Am E Am E}
+  B2 @synth_bass v14 {bass C G C G Am E Am E}
+  A2 @kick v14 beat*4
+  C2 @hat v13 claps*4
+
+section melody_1_ends 4w
+  B1 @lead v15 melody_1c lead_in_chorus
+  B0 echo e. @echo v12 melody_1c lead_in_chorus
+  A1 @stab v14 {stab Am*3 F7} close_stab
+  C1 @lead_wide v13 melody_1c lead_in_chorus
+  A0 @pad v13 {pad Am*3 F7} close_pad
+  C0 @arp v13 {arp Am*3 F7} close_arp
+  B2 @synth_bass v14 {bass Am*3 F} close_bass
+  A2 @kick v14 beat_busy*3 fill
+  C2 @hat v13 claps*4
+
+section chorus 4w
+  B1 @lead v15 chorus lead_in_chorus_fast
+  B0 echo e. @echo v12 chorus lead_in_chorus_fast
+  A1 @stab v15 {stab A A} turn_1_stab {stab E A A} turn_2_stab {stab A}
+  C1 @lead_wide v14 chorus-12 lead_in_chorus_fast
+  A0 @pad v14 {pad A A} turn_1_pad {pad E A A} turn_2_pad {pad A}
+  C0 @arp v14 {arp A A} turn_1_arp {arp E A A} turn_2_arp {arp A}
+  B2 @synth_bass v14 {bass A A} turn_1_bass {bass E A A} turn_2_bass {bass A}
+  A2 @kick v14 beat*4
+  C2 @hat v13 cymbal_then_claps claps*3
+
+section chorus_fast 4w
+  B1 @lead v15 chorus_fast lead_in_run
+  B0 echo e. @echo v12 chorus_fast lead_in_run
+  A1 @stab v15 {stab A A} turn_1_stab {stab E A A} turn_2_stab {stab A}
+  C1 @lead_wide v14 chorus lead_in_run
+  A0 @pad v14 {pad A A} turn_1_pad {pad E A A} turn_2_pad {pad A}
+  C0 @arp v14 {arp A A} turn_1_arp {arp E A A} turn_2_arp {arp A}
+  B2 @synth_bass v14 {bass A A} turn_1_bass {bass E A A} turn_2_bass {bass A}
+  A2 @kick v14 beat_busy*3 fill
+  C2 @hat v14 hats_fast*4
+
+section running 4w
+  B1 @lead v14 run_1a run_1b lead_in_run_2
+  B0 echo e. @echo v12 run_1a run_1b lead_in_run_2
+  A0 @pad v14 {pad F#m C#7 F#m C# F#m C#m G#7 C#m}
+  B2 @synth_bass v14 {bass_simple F#m C#7 F#m C# F#m C#m G#7 C#m}
+  A2 @kick v14 kick_only*8
+  C2 @hat v12 cymbal_then_hats hats*3
+
+section running_in_major 4w
+  B1 @lead v15 run_2 lead_in_run
+  B0 echo e. @echo v12 run_2 lead_in_run
+  A1 @stab v14 {stab A E7 A E7 A E7} turn_3_stab {stab A}
+  C0 @arp v13 {arp A E7 A E7 A E7} turn_3_arp {arp A}
+  B2 @synth_bass v14 {bass A E7 A E7 A E7} turn_3_bass {bass A}
+  A2 @kick v14 beat*4
+  C2 @hat v13 hats*4
+
+section running_again 4w
+  B1 @lead v15 run_1a run_1c lead_in_chorus
+  B0 echo e. @echo v12 run_1a run_1c lead_in_chorus
+  A1 @stab v14 {stab F#m C#7 F#m C# Bm E7} turn_4_stab {stab F#m}
+  C1 @lead_wide v13 run_1a-12 run_1c-12 lead_in_chorus-12
+  C0 @arp v13 {arp F#m C#7 F#m C# Bm E7} turn_4_arp {arp F#m}
+  B2 @synth_bass v14 {bass F#m C#7 F#m C# Bm E7} turn_4_bass {bass F#m}
+  A2 @kick v14 beat_busy*3 fill
+  C2 @hat v13 claps*4
+
+section chorus_again 4w
+  B1 @lead v15 chorus lead_in_chorus_fast
+  B0 echo e. @echo v12 chorus lead_in_chorus_fast
+  A1 @stab v15 {stab A A} turn_1_stab {stab E A A} turn_2_stab {stab A}
+  C1 @lead_wide v14 chorus-12 lead_in_chorus_fast
+  A0 @pad v14 {pad A A} turn_1_pad {pad E A A} turn_2_pad {pad A}
+  C0 @arp v14 {arp A A} turn_1_arp {arp E A A} turn_2_arp {arp A}
+  B2 @synth_bass v14 {bass A A} turn_1_bass {bass E A A} turn_2_bass {bass A}
+  A2 @kick v14 beat*4
+  C2 @hat v14 cymbal_then_claps claps*3
+
+section chorus_fast_again 4w
+  B1 @lead v15 chorus_fast lead_in_1
+  B0 echo e. @echo v12 chorus_fast lead_in_1
+  A1 @stab v15 {stab A A} turn_1_stab {stab E A A} turn_2_stab {stab A}
+  C1 @lead_wide v14 chorus lead_in_1
+  A0 @pad v14 {pad A A} turn_1_pad {pad E A A} turn_2_pad {pad A}
+  C0 @arp v14 {arp A A} turn_1_arp {arp E A A} turn_2_arp {arp A}
+  B2 @synth_bass v14 {bass A A} turn_1_bass {bass E A A} turn_2_bass {bass A}
+  A2 @kick v14 beat_busy*3 stop
+  C2 @hat v14 hats_fast*4
+
+; the drums stop and the melody is thin and high
+section quiet 4w
+  B1 @glass v15 melody_1a melody_1b lead_in_finish
+  B0 echo e. @echo v12 melody_1a melody_1b lead_in_finish
+  A0 @pad v14 {pad Am Am Am Am Em Em B7 E}
+  C0 @arp v11 {arp Am Am Am Am Em Em B7 E}
+  B2 @synth_bass v12 {bass_simple Am Am Am Am Em Em B7 E}
+  C2 @hat v11 hats*4
+
+section finish 8w
+  B1 @lead v15 finish_a finish_b finish_a finish_c finish_d
+  B0 echo e. @echo v12 finish_a finish_b finish_a finish_c finish_d
+  A1 @stab v15 {stab A A A D A E A A A D A E A A A A}
+  C1 @lead_wide v14 finish_a-12 finish_b-12 finish_a-12 finish_c-12 finish_d-12
+  A0 @pad v14 {pad A A A D A E A A A D A E A A A A}
+  C0 @arp v14 {arp A A A D A E A A A D A E A A A A}
+  B2 @synth_bass v14 {bass A A A D A E A A A D A E A A A A}
+  A2 @kick v14 beat*5 beat_busy*2 stop
+  C2 @hat v14 cymbal_then_claps claps*2 cymbal_then_claps claps*2 cymbal_then_claps*2

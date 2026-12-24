@@ -1,0 +1,305 @@
+spm 1
+title The Entertainer
+by Stale Pixels
+credit Quotes The Entertainer, by Scott Joplin (1868-1917)
+
+; The Entertainer, a ragtime two step for piano by Scott Joplin (1868-1917), 1902.
+;
+; A piano on two chips. The first chip is free, for the sound effects of a game. The notes are
+; Joplin's, with the start and the first three parts. The brushes and the piano sound are new.
+;
+; Look at how three channels make each hand, note by note, with no fast chords. Look at the
+; instrument piano too: a hard start one octave up, and then a volume that falls step by step.
+;
+;   B1  the melody, the top note of the right hand
+;   A1  the lowest note of the right hand       C1  the note between them
+;   B2  the lowest note of the left hand
+;   A2  the top note of the left hand           C2  the note between them, or the brushes
+;
+; w is two bars of 2/4, h a bar, q a beat, e half a beat, s a quarter of a beat. The melody of
+; ragtime starts its notes between the beats of the left hand.
+
+; ============ The sounds
+
+instrument piano            ; a hard start, then the note dies away
+  steps 15+12 15*2 14*3 13*4 12*6 11*8 10*10 9*12 8*14 7*16 6*20 / 5*200
+  release 1
+instrument piano_low        ; the low strings sound longer
+  steps 15+12 15*4 14*8 13*12 12*16 11*20 10*24 / 9*200
+  release 1
+
+instrument brush            ; a brush on a snare drum
+  steps 11n3x 12n3x 9n2x*2 6n2x*2 3n2x*2 / 0*200
+  release 1
+instrument tap              ; a stick on the rim
+  steps 15+12n2 13+12 8+7 4 / 0*200
+  release 1
+
+tune entertainer chips 2
+
+; ============ The start: one melody, twice, lower each time, then a chord
+
+pattern start_melody bar h
+  D6:s E6 C6 A5:e B5:s G5:e | D5:s E5 C5 A4:e B4:s G4:e | D4:s E4 C4 A3:e B3:s A3 Ab3 |
+  G3:e r G5:e
+pattern start_mid bar h
+  r:h | r | r | r:q D5:e
+pattern start_low bar h
+  D5:s E5 C5 A4:e B4:s G4:e | D4:s E4 C4 A3:e B3:s G3:e | D3:s E3 C3 A2:e B2:s A2 Ab2 | G2:e r B4:e
+pattern start_left_low bar h
+  r:h | r | r | r:q G1:e G3 |
+pattern start_left_mid bar h
+  r:h | r | r | r:q G2:e r |
+pattern start_left_top bar h
+  r:h | r | r | r:q r:e B3 |
+
+; ============ The short notes that lead from one part to the next. Each one is the
+; last half beat of a bar.
+
+pattern lead_in
+  D4:s D#4
+pattern lead_in_high
+  C6:s D6
+pattern lead_in_high_low
+  C5:s D5
+pattern pause
+  r:e
+pattern pause_after_a4
+  r:9
+
+; ============ Part A, right hand. a1 comes twice, and a4 ends the part.
+
+pattern melody_a1 bar h
+  E4:s C5:e E4:s C5:e E4:s C5 | -:15 C6:s D6 D#6 | E6 C6 D6 E6:e B5:s D6:e | C6:q.
+pattern melody_a2 bar h
+  E4:s C5:e E4:s C5:e E4:s C5 | -:q. A5:s G5 | F#5 A5 C6 E6:e D6:s C6 A5 | D6:q.
+pattern melody_a4 bar h
+  E6:s C6 D6 E6:e C6:s D6 C6 | E6 C6 D6 E6:e C6:s D6 C6 | E6 C6 D6 E6:e B5:s D6:e |
+  C6:15
+pattern melody_mid_a1 bar h
+  r:h | r:15 E5:s F5 F#5 | G5 E5 F5 G5:e D5:s F5:e | E5:q.
+pattern melody_mid_a2 bar h
+  r:h | r:q. C5:s C5 | C5 r:21 | F5:q.
+pattern melody_mid_a4 bar h
+  r:h | r | G5:s E5 F5 G5:e D5:s F5:e |
+  E5:15
+pattern melody_low_a1 bar h
+  r:h | r:15 C5:s D5 D#5 | E5 C5 D5 E5:e B4:s D5:e | C5:q.
+pattern melody_low_a2 bar h
+  r:h | r:q. A4:s G4 | F#4 A4 C5 E5:e D5:s C5 A4 | D5:q.
+pattern melody_low_a4 bar h
+  E5:s C5 D5 E5:e C5:s D5 C5 | E5 C5 D5 E5:e C5:s D5 C5 | E5 C5 D5 E5:e B4:s D5:e |
+  C5:15
+
+; Part A, left hand: a low note on the beat, a chord after it
+
+pattern left_low_a1 bar h
+  C3:e E3 G2 G3 | F2 A3 E2 G3 | G2 E3 G2 F3 | C3 E3 E3 G3 |
+pattern left_low_a2 bar h
+  C3:e E3 G2 G3 | F2 A3 E2 Eb2 | D2 D3 D3 F#3 | G3 G2 A2 B2 |
+pattern left_low_a3 bar h
+  C3:e E3 G2 G3 | F2 A3 E2 G3 | G2 E3 G2 F3 | C3 E3 G3 r |
+pattern left_low_a4 bar h
+  C3:e G3 Bb2 G3 | A2 A3 Ab2 Ab3 | G2 G3 G2 G3 |
+  C3:e G2 C2 r |
+pattern left_mid_a1 bar h
+  r:e G3 G3 Bb3 | F3 r E3 r | r G3 r G3 | r G3 G3 r |
+pattern left_mid_a2 bar h
+  r:e G3 G3 Bb3 | F3 r E3 Eb3 | D3 A3 r A3 | r G3 A3 B3 |
+pattern left_mid_a3 bar h
+  r:e G3 G3 Bb3 | F3 r E3 r | r G3 r G3 | r G3 C4 r |
+pattern left_mid_a4 bar h
+  C4:e C4 Bb3 C4 | A3 C4 Ab3 C4 | G3 C4 r:q |
+  G3:e G3 C3 r |
+pattern left_top_a1 bar h
+  r:e C4 r C4 | r C4 r C4 | r C4 r B3 | r C4 C4 B3 |
+pattern left_top_a2 bar h
+  r:e C4 r C4 | r C4 r:q | r:e C4 r C4 | B3 r:q. |
+pattern left_top_a3 bar h
+  r:e C4 r C4 | r C4 r C4 | r C4 r B3 | r C4 E4 r |
+pattern left_top_a4 bar h
+  r:e E4 r E4 | r F4 r F4 | r E4 r B3 |
+  C4:e r:q. |
+
+; ============ Part B, right hand
+
+; the way into part B
+pattern lead_in_b bar h
+  E5:s F5 F#5
+pattern lead_in_b_mid bar h
+  C5:s D5 D#5
+pattern lead_in_b_low bar h
+  E4:s F4 F#4
+pattern melody_b1 bar h
+  G5:e A5:s G5:e E5:s F5 F#5 | G5:e A5:s G5:e E5:s C5 G4 | A4 B4 C5 D5 E5 D5 C5 D5 | G4 E5 F5 G5 A5 G5 E5 F5 |
+pattern melody_b2 bar h
+  G5:e A5:s G5:e E5:s F5 F#5 | G5:e A5:s G5:e G5:s A5 A#5 | B5 B5:e B5 A5:s F#5 D5 | G5:15 E5:s F5 F#5 |
+pattern melody_b3 bar h
+  G5:e A5:s G5:e E5:s F5 F#5 | G5:e A5:s G5:e E5:s C5 G4 | A4 B4 C5 D5 E5 D5 C5 D5 | C5:15 G4:s F#4 G4 |
+pattern melody_b4 bar h
+  C5:e A4:s C5:e A4:s C5 A4 | G4 C5 E5 G5:e E5:s C5 G4 | A4:e C5 E5:s D5:e C5:s |
+  C5:q.
+pattern melody_mid_b1 bar h
+  E5:e E5:s E5:e C5:s D5 D#5 | E5:e E5:s E5:e r:e. | r:h | r |
+pattern melody_mid_b2 bar h
+  E5:e E5:s E5:e C5:s D5 D#5 | E5:e E5:s E5:e r:e. | G5:s G5:e F#5 r:e. | r:15 C5:s D5 D#5 |
+pattern melody_mid_b3 bar h
+  E5:e E5:s E5:e C5:s D5 D#5 | E5:e E5:s E5:e r:e. | r:h | r |
+pattern melody_mid_b4 bar h
+  r:h | r | r |
+  r:q.
+pattern melody_low_b1 bar h
+  G4:e A4:s G4:e E4:s F4 F#4 | G4:e A4:s G4:e r:e. | r:h | r |
+pattern melody_low_b2 bar h
+  G4:e A4:s G4:e E4:s F4 F#4 | G4:e A4:s G4:e r:e. | D5:s D5:e C5 r:s C5 r | B4:15 E4:s F4 F#4 |
+pattern melody_low_b3 bar h
+  G4:e A4:s G4:e E4:s F4 F#4 | G4:e A4:s G4:e r:e. | r:h | r |
+pattern melody_low_b4 bar h
+  r:h | r | F#4:e F#4 F4:s F4:e E4:s |
+  E4:q.
+
+; Part B, left hand
+
+pattern left_low_b1 bar h
+  C2:e G3 G2 G3 | C3 G3 G2 G3 | F2 A3 F3 Ab3 | E3 G3 G2 G3 |
+pattern left_low_b2 bar h
+  C3:e G3 G2 G3 | C3 G3 E3 Eb3 | D3 G3 D3 A3 | G3 F2 E2 D2 |
+pattern left_low_b3 bar h
+  C2:e G3 G2 G3 | C3 G3 G2 G3 | F2 A3 F3 Ab3 | E3 G3 C3 Bb3 |
+pattern left_low_b4 bar h
+  F3:e F3 F#3 F#3 | G3 G3 G3 G3 | D3 D3 G3 G3 |
+  C3:e G2 C2 r |
+pattern left_mid_b1 bar h
+  C3:e C4 r C4 | r C4 r C4 | r C4 r C4 | r C4 r C4 |
+pattern left_mid_b2 bar h
+  r:e C4 r C4 | r C4 r:q | r:e B3 r C4 | B3 F3 E3 D3 |
+pattern left_mid_b3 bar h
+  C3:e C4 r C4 | r C4 r C4 | r C4 r C4 | r C4 r C4 |
+pattern left_mid_b4 bar h
+  C4:e C4 C4 C4 | C4 C4 C4 C4 | r:h |
+  C4:e G3 C3 r |
+pattern left_top_b1 bar h
+  r:e E4 r E4 | r E4 r E4 | r F4 r F4 | r E4 r E4 |
+pattern left_top_b2 bar h
+  r:e E4 r E4 | r E4 r:q | r:e D4 r D4 | D4 r:q. |
+pattern left_top_b3 bar h
+  r:e E4 r E4 | r E4 r E4 | r F4 r F4 | r E4 r E4 |
+pattern left_top_b4 bar h
+  F4:e F4 Eb4 Eb4 | E4 E4 E4 E4 | C4 A3 B3 B3 |
+  r:h |
+
+; ============ Part C, in F major, right hand
+
+pattern melody_c1 bar h
+  A5:s G#5 A5:q C6:e | D6:h | F5:s E5 F5:q A5:e | Bb5:21 G5:s |
+pattern melody_c2 bar h
+  D5:e G5:s D5:e G5:s D5:e | C5:q F5 | E5:s G#5 B5 E6:e D6:s B5 C6 | A5:q Bb5 |
+pattern melody_c3 bar h
+  D5:e G5:s D5:e G5:s D5:e | C5:q F5:e. F5:s | A5 C6:e G5:e C5:s D5 E5 | F5:e r F6 r |
+pattern melody_mid_c1 bar h
+  r:q. A5:e | r Bb4:s A4 Bb4 C5 D5:e | r:q. F5:e | r G4:s F#4 G4 A4 Bb4:e |
+pattern melody_mid_c2 bar h
+  r:h | r | r | r |
+pattern melody_mid_c3 bar h
+  r:h | r:q B4:e. r:s | r:s C5:e Bb4:q r:s | r:q C6:e r |
+pattern melody_low_c1 bar h
+  F5:s r F5:q F5:e | Bb5:h | D5:s r D5:q D5:e | G5:21 r:s |
+pattern melody_low_c2 bar h
+  r:h | r | r | r |
+pattern melody_low_c3 bar h
+  r:h | r:q G#4:e. r:s | A4 r:21 | A4:e r A5 r |
+
+; Part C, left hand
+
+pattern left_low_c1 bar h
+  F2:e A3 C3 A3 | Bb2 Bb3 F3 Bb3 | D2 A3 A2 A3 | G2 Bb3 D3 Bb3 |
+pattern left_low_c2 bar h
+  Bb2:e Bb3 G2 G#2 | A2 A3 D3 A3 | E3 B3 G#3 B3 | A3:q G3:e C3 |
+pattern left_low_c3 bar h
+  Bb2:e Bb3 G2 Ab2 | A2:s F2 E2 D2 C#2:q | C2:e A3 C3 C2 | F2 r F1 r |
+pattern left_mid_c1 bar h
+  r:e C4 r C4 | r D4 r D4 | r D4 r D4 | r:h |
+pattern left_mid_c2 bar h
+  Bb3:e r G3 G#3 | A3 C4 r D4 | r D4 r D4 | C4:q C4 |
+pattern left_mid_c3 bar h
+  Bb3:e r G3 Ab3 | A3:s F3 E3 D3 C#3:q | C3:e C4 C4 C3 | F3 r F2 r |
+pattern left_top_c1 bar h
+  r:e F4 r F4 | r F4 r F4 | r F4 r F4 | r D4 r D4 |
+pattern left_top_c2 bar h
+  r:e D4 r:q | r:e F4 r F4 | r E4 r E4 | E4:q E4 |
+pattern left_top_c3 bar h
+  r:e D4 r:q | r:h | r:e F4 r:q | r:h |
+
+; ============ The way back to C major and to part A: the end of part B, one time more
+
+pattern melody_back bar h
+  C5:e A4:s C5:e A4:s C5 A4 | G4 C5 E5 G5:e E5:s C5 G4 | A4:e C5 E5:s D5:e C5:s |
+  -:q C6:e
+pattern melody_mid_back bar h
+  r:h | r | r | r:q G5:e
+pattern melody_low_back bar h
+  r:h | r | F#4:e F#4 F4:s F4:e E4:s |
+  -:q C5:e
+pattern left_low_back bar h
+  F3:e F3 F#3 F#3 | G3 G3 G3 G3 | D3 D3 G3 G3 | C3:q C2:e r |
+pattern left_mid_back bar h
+  C4:e C4 C4 C4 | C4 C4 C4 C4 | r:h | C4:q C3:e r |
+pattern left_top_back bar h
+  F4:e F4 Eb4 Eb4 | E4 E4 E4 E4 | C4 A3 B3 B3 | r:h |
+
+; ============ Percussion, a bar of 2/4
+
+pattern brushes bar h
+  @brush v13 C5:e @tap v14 C5:s @brush v10 C5 @brush v13 C5:e @tap v14 C5 |
+pattern brushes_end bar h
+  @brush v13 C5:e @tap v14 C5 @tap v14 C5 r |
+
+; ============ The song
+
+section start 2w tempo 3
+  B1 @piano v15 start_melody lead_in
+  A1 @piano v14 start_low pause
+  C1 @piano v13 start_mid pause
+  B2 @piano_low v14 start_left_low
+  A2 @piano v14 start_left_top
+  C2 @piano v14 start_left_mid
+
+section part_a 8w loop
+  B1 @piano v15 melody_a1 lead_in melody_a2 lead_in melody_a1 lead_in_high melody_a4 lead_in_b
+  A1 @piano v13 melody_low_a1 pause melody_low_a2 pause melody_low_a1 lead_in_high_low melody_low_a4 lead_in_b_low
+  C1 @piano v13 melody_mid_a1 pause melody_mid_a2 pause melody_mid_a1 pause melody_mid_a4 lead_in_b_mid
+  B2 @piano_low v13 left_low_a1 left_low_a2 left_low_a3 left_low_a4
+  A2 @piano v14 left_top_a1 left_top_a2 left_top_a3 left_top_a4
+  C2 @piano v14 left_mid_a1 left_mid_a2 left_mid_a3 left_mid_a4
+
+section part_b 8w
+  B1 @piano v15 melody_b1 melody_b2 melody_b3 melody_b4 lead_in
+  A1 @piano v13 melody_low_b1 melody_low_b2 melody_low_b3 melody_low_b4 pause
+  C1 @piano v13 melody_mid_b1 melody_mid_b2 melody_mid_b3 melody_mid_b4 pause
+  B2 @piano_low v13 left_low_b1 left_low_b2 left_low_b3 left_low_b4
+  A2 @piano v14 left_top_b1 left_top_b2 left_top_b3 left_top_b4
+  C2 @piano v14 left_mid_b1 left_mid_b2 left_mid_b3 left_mid_b4
+
+section part_a_with_brushes 8w
+  B1 @piano v15 melody_a1 lead_in melody_a2 lead_in melody_a1 lead_in_high melody_a4 pause_after_a4
+  A1 @piano v13 melody_low_a1 pause melody_low_a2 pause melody_low_a1 lead_in_high_low melody_low_a4 pause_after_a4
+  C1 @piano v13 melody_mid_a1 pause melody_mid_a2 pause melody_mid_a1 pause melody_mid_a4 pause_after_a4
+  B2 @piano_low v13 left_low_a1 left_low_a2 left_low_a3 left_low_a4
+  A2 @piano v14 left_top_a1 left_top_a2 left_top_a3 left_top_a4
+  C2 @brush v13 brushes*15 brushes_end
+
+section part_c 8w
+  B1 @piano v15 melody_c1 melody_c2 melody_c1 melody_c3
+  A1 @piano v13 melody_low_c1 melody_low_c2 melody_low_c1 melody_low_c3
+  C1 @piano v13 melody_mid_c1 melody_mid_c2 melody_mid_c1 melody_mid_c3
+  B2 @piano_low v13 left_low_c1 left_low_c2 left_low_c1 left_low_c3
+  A2 @piano v14 left_top_c1 left_top_c2 left_top_c1 left_top_c3
+  C2 @piano v14 left_mid_c1 left_mid_c2 left_mid_c1 left_mid_c3
+
+section back_to_part_a 2w
+  B1 @piano v15 melody_back lead_in
+  A1 @piano v13 melody_low_back pause
+  C1 @piano v13 melody_mid_back pause
+  B2 @piano_low v13 left_low_back
+  A2 @piano v14 left_top_back
+  C2 @piano v14 left_mid_back

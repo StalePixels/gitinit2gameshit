@@ -463,7 +463,7 @@ sp.py trk compile SONG --out FILE
 
 The song compiler for the `tracker` folder's player ([tracker.md](tracker.md)). `sp.py trk` passes everything after `trk` unchanged to `tools/sp_trk.py`, and exits with the exit status that it returns. `sp.py trk --help` is the help of `sp_trk.py`. `python3 tools/sp_trk.py compile ...` runs the same command on its own. When `tools/sp_trk.py` is not there, `sp.py trk` stops with the error `the trk commands are not installed`.
 
-`compile` reads one song, a `.spm` text file, and writes the data of all its tunes. [tracker.md](tracker.md#the-song) describes the song, and [tracker.md](tracker.md#the-data) the data.
+`compile` reads one song, a `.spm` text file, and writes the data of all its tunes. The [web tracker](https://www.stalepixels.com/dev/gi2gh/tracker/) writes songs, and [examples/songs](../examples/songs/README.md) has some. [tracker.md](tracker.md#the-song) describes the song, and [tracker.md](tracker.md#the-data) the data.
 
 - The tunes get their numbers from their order in the song, 1 for the first.
 - A program compiles its songs with the `sp.py` of the framework version that it uses.

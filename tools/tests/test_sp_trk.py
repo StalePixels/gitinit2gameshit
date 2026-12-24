@@ -277,6 +277,14 @@ class TrkTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             self.assertEqual(sp.main(["trk", "compile", "a.spm"]), 2)
 
+    def test_the_example_songs_compile(self):
+        folder = os.path.join(FRAMEWORK, "examples", "songs")
+        songs = [f for f in sorted(os.listdir(folder)) if f.endswith(".spm")]
+        self.assertTrue(songs)
+        for song in songs:
+            with self.subTest(song):
+                self.assertTrue(sp_trk.compile_song(os.path.join(folder, song))[1])
+
     def test_the_song_in_the_doc_compiles(self):
         with open(os.path.join(FRAMEWORK, "docs", "tracker.md")) as f:
             score = re.search(r"This is a complete song:\n\n```\n(.*?)```", f.read(), re.DOTALL).group(1)

@@ -8,7 +8,7 @@ This repository is a C source library for ZX Spectrum Next programs, with a comm
 2. [docs/getting-started.md](docs/getting-started.md): make a NEX program or a dot command with `tools/sp.py`.
 3. [docs/tools.md](docs/tools.md): every `sp.py` command. [docs/gfx.md](docs/gfx.md): image conversion.
 4. The doc of each library folder you use, in `docs/`. The README lists them.
-5. `examples/`: complete programs, each with a README and a tutorial in `docs/tutorials/`.
+5. `examples/`: complete programs, each with a README and a tutorial in `docs/tutorials/`. `examples/songs` has songs for the `tracker` folder.
 
 ## Rules that a program must keep
 

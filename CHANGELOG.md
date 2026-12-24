@@ -6,6 +6,7 @@
 - New folder `tracker`: a music player for the three AY chips, for core 3.01. It plays tunes on one, two or three chips from the frame interrupt, at the same speed at 50 and 60 Hz, and fades from one to the next. The program's effects function puts its registers over the tune's before the chips are written. It does not play `.pt3` files ([docs/tracker.md](docs/tracker.md)).
 - Songs for the `tracker` folder can have an envelope that follows the note or comes from the pattern, period offsets and slides in steps and patterns, glides with a speed, starts inside an instrument or chord, tunings, notes from A0, and packed data ([docs/tracker.md](docs/tracker.md#the-song)).
 - `sp.py trk compile`: compiles a song, a `.spm` text file, into the data that the `tracker` folder plays ([docs/tools.md](docs/tools.md#sppy-trk)).
+- `examples/songs`: complete songs as `.spm` source ([examples/songs/README.md](examples/songs/README.md)).
 - `SP_PTR(address)`: a pointer to a CPU address that has no C name. On a Next it is the plain cast; a desktop build needs it ([docs/mem.md](docs/mem.md#fixed-addresses)). The examples and the library use it. The built code is the same.
 - `sp.py size`: the bytes each bank and page uses and has free, from the link map; with a bank or page name, or `main`, every function and data item in it, largest first, with its source file ([docs/tools.md](docs/tools.md#sppy-size)).
 

@@ -72,6 +72,7 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | `tools` (data files) | [docs/tools.md](docs/tools.md#sp_dfpy) |
 | `tools` (samples) | [docs/tools.md](docs/tools.md#sppy-snd) |
 | `tools` (songs) | [docs/tools.md](docs/tools.md#sppy-trk) |
+| `examples/songs` | [examples/songs/README.md](examples/songs/README.md) |
 
 [docs/tutorials/README.md](docs/tutorials/README.md) lists the tutorials, which walk through the programs in `examples/` from simple to complex.
 

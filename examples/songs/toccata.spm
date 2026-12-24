@@ -1,0 +1,405 @@
+spm 1
+title Toccata and Fugue in D minor
+by Stale Pixels
+credit Quotes the Toccata and Fugue in D minor, by Johann Sebastian Bach (1685-1750)
+
+; Toccata and Fugue in D minor, for organ, by Johann Sebastian Bach (1685-1750), first printed in 1833.
+;
+; An organ on nine channels, with drums. The melodies of the opening, the runs, the climb, the
+; fugue and the ending are Bach's, shortened. The drums, the deep notes, the chords under the
+; climb and the last part of the fugue, and the sounds are new.
+;
+;   B1  the melody              B0  its echo, as in a big church
+;   A1 C1  the melody again, or the second and third voices of the fugue, left and right
+;   A0 C0  chords, left and right
+;   B2  the deep notes          A2  bass drum, snare and kettledrum       C2  cymbals
+;
+; Look at the deep notes, the instruments pedal_D to pedal_Bb. The chip's envelope makes them:
+; it repeats so fast that you hear it as a note, one octave under the note that is written. The
+; pitch of an envelope belongs to its instrument, so there is one instrument for each note.
+; Look at the fugue too: one pattern, subject, comes in four times, in different voices.
+;
+; w is a bar, h half a bar, q a beat, e half a beat, s a quarter of a beat.
+
+; ============ The sounds
+
+; Chords, in semitones from the written note, which is the lowest one.
+chord major   0 4 7
+chord minor   0 3 7
+chord seventh 0 4 10        ; without its fifth
+chord dim     0 3 6
+chord fifth   0 7           ; no third, so it goes with every note of the subject
+
+; --- the organ
+instrument organ            ; the melody
+  steps 13+12 14 15*200
+  release 2
+instrument organ_wide       ; the same a little out of tune, for the other side
+  steps 12+12 13 14*200
+  release 2
+  detune 1
+instrument organ_chord      ; long chords
+  steps 8 10 12*4 / 12*200
+  release 3
+  chord 1
+instrument organ_stab       ; short chords
+  steps 15 15 14*2 12*3 10*3 8*4 6*4 4*4 / 0*200
+  release 2
+  chord 1
+instrument church_echo
+  steps 13*6 12*8 / 11*200
+  release 8
+
+; --- the deep notes. The first number of the envelope is its shape, a saw, and the second its period.
+instrument pedal_D
+  steps 15e*200
+  release 0
+  envelope 8 186
+instrument pedal_E
+  steps 15e*200
+  release 0
+  envelope 8 166
+instrument pedal_F
+  steps 15e*200
+  release 0
+  envelope 8 157
+instrument pedal_G
+  steps 15e*200
+  release 0
+  envelope 8 140
+instrument pedal_A
+  steps 15e*200
+  release 0
+  envelope 8 124
+instrument pedal_Bb
+  steps 15e*200
+  release 0
+  envelope 8 117
+instrument pedal_C
+  steps 15e*200
+  release 0
+  envelope 8 209
+instrument organ_bass       ; a deep note that can play a melody
+  steps 15+12 15*200
+  release 1
+
+; --- drums
+instrument kick
+  steps 15+29 15+19 15+12 15+6 14+3 13 12-1 9-3 6-5 / 0*200
+  release 1
+instrument snare
+  steps 15+11n5 15+5n8 14n10 13n11x*2 11n12x*3 9n13x*3 6n14x*4 3n15x*4 / 0*200
+  release 1
+instrument kettledrum
+  steps 15+7 15+3 15+1 14*4 13*5 11*6 9*8 6*8 3*8 / 0*200
+  release 2
+instrument cymbal
+  steps 15n2x*3 14n3x*5 12n2x*7 10n2x*9 8n1x*11 6n1x*14 4n1x*18 2n1x*20 / 0*200
+  release 3
+instrument hat
+  steps 13n1x 10n1x 7n1x 4n1x / 0*200
+  release 1
+
+tune toccata chips 3
+
+; ============ The opening: three calls, and a chord that grows from the bottom
+
+pattern call bar w
+  A5:u G5 A5:14 r:s G5 F5 E5 D5 C#5 D5:q |
+pattern call_answer bar w
+  A4:u G4 A4:14 r:s E4:e F4 C#4 D4:9 |
+; the chord: each voice comes in a little later than the one under it, and then all move
+; to D major
+pattern chord_voice_1 bar w
+  r:s C#4:45 | -:w | D4:w |
+pattern chord_voice_2 bar w
+  r:e E4:42 | -:w | D4:w |
+pattern chord_voice_3 bar w
+  r:9 G4:39 | -:w | -:q E4:e F#4:30 |
+pattern chord_voice_4 bar w
+  r:q Bb4:36 | -:w | A4:w |
+pattern chord_voice_5 bar w
+  r:15 C#5:33 | -:w | D5:w |
+pattern chord_voice_6 bar w
+  r:18 E5:30 | -:w | -:q D5:36 |
+pattern opening_pedal bar w
+  @pedal_D D2:w | - | -:h. r:q |
+pattern opening_drum bar w
+  @kettledrum D2:q r:h. |
+pattern drum_roll bar w
+  @kettledrum v6 D2:s D2 D2 D2 v7 D2 D2 D2 D2 v8 D2 D2 D2 D2 v9 D2 D2 D2 D2 |
+  v10 D2 D2 D2 D2 v11 D2 D2 D2 D2 v12 D2 D2 D2 D2 v13 D2 D2 v14 D2 D2 | v15 D2:q r:h D2:q |
+pattern one_cymbal bar w
+  @cymbal C5:w |
+pattern rest_bar bar w
+  r:w |
+
+; ============ The runs: up, up again one octave higher, and down
+
+pattern run_up bar w
+  ( D4:u E4 C#4 )*3 D4:s E4 ( F4:u G4 E4 )*3 F4:s G4 |
+pattern run_top bar w
+  ( A4:u Bb4 G4 )*3 A4:e r:21 C#5:s |
+pattern run_top_2 bar w
+  ( A5:u Bb5 G5 )*3 A5:e r:21 A5:s |
+pattern run_down bar w
+  ( G5:u Bb5 E5 )*2 ( F5 A5 D5 )*2 ( E5 G5 C5 )*2 ( D5 F5 Bb4 )*2 |
+  ( C5 E5 A4 )*2 ( Bb4 D5 G4 )*2 ( A4 C5 F4 )*2 ( G4 Bb4 E4 )*2 |
+  ( F4 A4 D4 )*2 ( E4 G4 C#4 )*2 Bb4:h |
+  A4:s G4 F4 E4 D4 C#4 B3 C#4 A3 C#4 E4 G4 F4:9 E4:s |
+; the hits between the runs
+pattern hits bar w
+  r:h D4.minor:q r:e A3.major |
+pattern hits_drum bar w
+  r:h @kick C2:q @snare C3:e C3 |
+; one chord for each beat on the way down
+pattern run_pedal bar w
+  @pedal_D D2:h. r:q |
+pattern run_down_chords bar w
+  E4.dim:q D4.minor C4.major Bb3.major | A3.minor G3.minor F3.major E3.dim | D3.minor A3.major C#4.dim:h | A3.major:h. r:q |
+pattern run_down_pedal bar w
+  @pedal_E E2:q @pedal_D D2 @pedal_C C2 @pedal_Bb Bb2 | @pedal_A A2 @pedal_G G2 @pedal_F F2 @pedal_E E2 |
+  @pedal_D D2 @pedal_A A2 -:h | A2:h. r:q |
+pattern run_down_drum bar w
+  ( @kick C2:q @snare C3 )*2 | ( @kick C2 @snare C3 )*2 | @kick C2 @snare C3 @kick C2:h |
+  r:q @snare v10 C3:s C3 C3 C3 v12 C3 C3 C3 C3 @kettledrum v15 D3 D3 A2 A2 |
+
+; ============ The climb: the melody has every second note, and the others stay on A
+
+pattern climb bar w
+  D5:s A4 E5 A4 F5 A4 D5 A4 E5 A4 F5 A4 G5 A4 E5 A4 |
+  F5 A4 G5 A4 A5 A4 F5 A4 G5 A4 A5 A4 Bb5 A4 G5 A4 |
+  A5 A4 F5 A4 G5 A4 E5 A4 F5 A4 D5 A4 E5 A4 C#5 A4 |
+pattern climb_down bar w
+  D5:s A4 A4 A4 Bb4 A4 G4 A4 A4 A4 F4 A4 G4 A4 E4 A4 |
+  F4 A4 D4 A4 G4 A4 E4 A4 F4 A4 D4 A4 E4 A4 C#4 A4 |
+; the same melody without the A
+pattern climb_plain bar w
+  D4:e E4 F4 D4 E4 F4 G4 E4 | F4 G4 A4 F4 G4 A4 Bb4 G4 | A4 F4 G4 E4 F4 D4 E4 C#4 |
+pattern climb_down_plain bar w
+  D4:e A3 Bb3 G3 A3 F3 G3 E3 | F3 D3 G3 E3 F3 D3 E3 C#3 |
+pattern climb_end bar w
+  D5:h r:h |
+
+; Half a bar of a chord, written on C. A section moves it to each chord: {long Dm A} plays
+; longm on D and then longM on A.
+pattern longM
+  C4.major:h
+pattern longm
+  C4.minor:h
+pattern long7
+  C4.seventh:h
+pattern longd
+  C4.dim:h
+pattern long_fifth
+  D4.fifth:h
+
+; the deep notes, half a bar each
+pattern deep_D
+  @pedal_D D2:q. D2:e
+pattern deep_E
+  @pedal_E E2:q. E2:e
+pattern deep_F
+  @pedal_F F2:q. F2:e
+pattern deep_G
+  @pedal_G G2:q. G2:e
+pattern deep_A
+  @pedal_A A2:q. A2:e
+pattern deep_Bb
+  @pedal_Bb Bb2:q. Bb2:e
+pattern deep_C
+  @pedal_C C2:q. C2:e
+
+; ============ The fugue. Each voice starts with the same melody, the subject. The answer is the
+; subject from another note.
+
+pattern subject bar w
+  r:s A4 G4 A4 F4 A4 E4 A4 D4 A4 C#4 A4 D4 A4 E4 A4 |
+  F4 A4 A3 A4 B3 A4 C#4 A4 D4 A4 C#4 A4 D4 A4 E4 A4 |
+pattern answer bar w
+  r:s D5 C5 D5 Bb4 D5 A4 D5 G4 D5 F#4 D5 G4 D5 A4 D5 |
+  Bb4 D5 D4 D5 E4 D5 F#4 D5 G4 D5 F#4 D5 G4 D5 A4 D5 |
+; what the first voice plays under the answer, and under the next subject
+pattern under_answer bar w
+  F4:e F#4 G4 C4 Bb3 A3 Bb3 C4 | D4 F#3 G3 A3 Bb3 A3 Bb3 F#3 |
+pattern under_subject bar w
+  F3:e E3 D3 G3 F3 E3 F3 C#3 | D3 C#3 D3 E3 F3 E3 F3 C#3 |
+; the two voices walk down together to the next subject
+pattern walk_high bar h
+  Bb4:e D5 Bb4 D5 | Eb5 G4 Eb5 G4 | C5 A4 C5 A4 | D5 F4 D5 F4 | Bb4 G4 Bb4 G4 |
+  C#5 E4 C#5 E4 | A4 F4 A4 F4 | G4 C#4 G4 C#4 | F4 D4 F4 D4 | E4 Bb3 E4 Bb3 |
+pattern walk_low bar h
+  G3:s G4 G3 G4 D4 G4 D4 G4 | ( C4 Eb4 )*4 | ( C4 F4 )*4 | ( Bb3 D4 )*4 | ( Bb3 E4 )*4 |
+  ( A3 C#4 )*4 | ( F3 D4 )*4 | ( E3 Bb3 )*4 | ( D3 A3 )*4 | ( E3 G3 )*4 |
+; the big steps down, with a new chord every half bar
+pattern steps_high bar h
+  F4:s A4 E4 A4 D4 A4 C4 A4 | Bb3 A4 C4 A4 D4 G4 Bb3 G4 | E4 G4 D4 G4 C4 G4 Bb3 G4 | A3 G4 Bb3 G4 C4 F4 A3 F4 |
+  D4 F4 C4 F4 Bb3 F4 A3 F4 | G3 F4 A3 F4 Bb3 E4 G3 E4 | C#4 E4 Bb3 E4 A3 E4 G3 E4 | F3 E4 G3 E4 A3 D4 F3 D4 |
+pattern steps_middle bar h
+  A3:q D4 | D4 r | C4 C4 | C4 r | Bb3 Bb3 | Bb3 r | A3 A3 | A3 r |
+pattern steps_low bar h
+  D3:q F3 | G3 r | C3 E3 | F3 r | Bb2 D3 | E3 r | A2 C#3 | D3 r |
+pattern steps_pedal bar w
+  @pedal_D D2:h @pedal_G G2 | @pedal_C C2 @pedal_F F2 | @pedal_Bb Bb2 @pedal_E E2 | @pedal_A A2 @pedal_D D2 |
+
+; ============ The ending: hammered chords, and three slow bars
+
+; half a bar for each chord: a hit, a quick run up, and a hit
+pattern hammerM
+  C4.major:e r:q C4.major:e
+pattern hammerm
+  C4.minor:e r:q C4.minor:e
+pattern hammer7
+  C4.seventh:e r:q C4.seventh:e
+pattern hammerd
+  C4.dim:e r:q C4.dim:e
+pattern quick_runM
+  r:e C4:1 E4:2 G4:1 C5:8 r:e
+pattern quick_runm
+  r:e C4:1 Eb4:2 G4:1 C5:8 r:e
+pattern quick_rund
+  r:e C4:1 Eb4:2 F#4:1 C5:8 r:e
+pattern quick_run7
+  r:e C4:1 E4:2 G4:1 Bb4:8 r:e
+pattern hammer_melody bar w
+  C#5:e r:q C#5:e D5 r:q D5:e | B4 r:q B4:e C5 r:q C5:e | A4 r:q A4:e Bb4 r:q Bb4:e | Bb4 r:q Bb4:e A4 r:q A4:e |
+pattern hammer_pedal bar w
+  @pedal_A A2:e r:q A2:e @pedal_D D2:e r:q D2:e | @pedal_G G2:e r:q G2:e @pedal_C C2:e r:q C2:e |
+  @pedal_F F2:e r:q F2:e @pedal_Bb Bb2:e r:q Bb2:e | @pedal_A A2:e r:q A2:e @pedal_D D2:e r:q D2:e |
+pattern slow_1 bar w
+  A4:q G4:h F4:q | E4:h D4 | D4:w | -:h. r:q |
+pattern slow_2 bar w
+  D4:h E4:q D4 | D4 C4:h Bb3:q | A3:w | -:h. r:q |
+pattern slow_3 bar w
+  Bb3:h C#4:q A3 | A3:h F3:q G3 | F3:w | -:h. r:q |
+pattern slow_pedal bar w
+  @pedal_G G2:q @pedal_Bb Bb2 @pedal_E E2 @pedal_F F2 | @pedal_A A2:h @pedal_Bb Bb2:q @pedal_G G2 | @pedal_D D2:w | -:h. r:q |
+pattern slow_drum bar w
+  @kettledrum G2:q r:h. | A2:q r Bb2 G2 | v15 D2:s D2 D2 D2 v13 D2 D2 D2 D2 v11 D2 D2 D2 D2 v9 D2 D2 D2 D2 | @kick v15 C2:q r:h. |
+
+; ============ Drums, a bar each
+
+pattern slow_beat bar w
+  @kick C2:q. C2:e @snare C3:q. @kick C2:e |
+pattern strong_beat bar w
+  @kick C2:q. C2:e @snare C3:q @kick C2:e C2 |
+pattern beat_fill bar w
+  @kick C2:q. C2:e @snare C3:e C3:s C3 @kettledrum D3 D3 A2 A2 |
+pattern hammer_beat bar w
+  @kick C2:e r:q @snare C3:e @kick C2:e r:q @snare C3:e |
+pattern hats bar w
+  ( @hat v13 C5:e v10 C5 )*4 |
+pattern cymbal_and_hats bar w
+  @cymbal v15 C5:h ( @hat v13 C5:e v10 C5 )*2 |
+
+; ============ The song
+
+section opening 6w tempo 2.6 loop
+  B1 @organ v15 call call_answer call-24 chord_voice_6
+  B0 echo e. @church_echo v13 call call_answer call-24 chord_voice_1
+  A1 @organ v14 call-12 call_answer-12 call-24 chord_voice_5
+  C1 @organ_wide v14 call call_answer call-24 chord_voice_4
+  A0 @organ_wide v12 call-12 call_answer-12 call-36 chord_voice_3
+  C0 @organ v12 call-12 call_answer-12 call-36 chord_voice_2
+  B2 @organ_bass v14 call-36 call_answer-24 call-36 opening_pedal
+  A2 @kettledrum v15 opening_drum*3 drum_roll
+  C2 @cymbal v15 one_cymbal rest_bar*2 one_cymbal rest_bar one_cymbal
+
+section runs 8w tempo 2.5
+  B1 @organ v15 run_up run_top run_up+12 run_top_2 run_down
+  B0 echo e. @church_echo v13 run_up run_top run_up+12 run_top_2 run_down
+  A1 @organ v14 run_up run_top run_up run_top run_down-12
+  C1 @organ_wide v13 run_up run_top run_up+12 run_top_2 run_down
+  A0 @organ_stab v14 rest_bar hits rest_bar hits run_down_chords
+  C0 @organ_stab v13 rest_bar hits rest_bar hits run_down_chords
+  B2 @pedal_D v15 run_pedal*4 run_down_pedal
+  A2 @kettledrum v15 opening_drum hits_drum opening_drum hits_drum run_down_drum
+  C2 @cymbal v15 one_cymbal rest_bar one_cymbal rest_bar one_cymbal rest_bar one_cymbal rest_bar
+
+section climb 8w tempo 2.25
+  B1 @organ v15 climb climb_down climb_down-12 climb_end
+  B0 echo e. @church_echo v12 climb climb_down climb_down-12 climb_end
+  C1 @organ_wide v14 climb_plain climb_down_plain climb_down_plain climb_end-12
+  A1 @organ v13 climb_plain+12 climb_down_plain+12 climb_down_plain climb_end-12
+  A0 @organ_chord v14 {long Dm A7 Dm Gm Dm A Gm Dm Dm A Gm Dm Dm A Dm Dm}
+  C0 @organ_chord v13 {long Dm A7 Dm Gm Dm A Gm Dm Dm A Gm Dm Dm A Dm Dm}
+  B2 @pedal_D v15 deep_D deep_A deep_D deep_G deep_D deep_A deep_G deep_D*2 deep_A deep_G deep_D*2 deep_A deep_D*2
+  A2 @kick v15 slow_beat*7 beat_fill
+  C2 @hat v14 cymbal_and_hats hats*2 cymbal_and_hats hats cymbal_and_hats hats one_cymbal
+
+section fugue_one_voice 2w
+  B1 @organ v15 subject
+  B0 echo e. @church_echo v13 subject
+  C2 @hat v11 hats*2
+
+section fugue_two_voices 2w
+  C1 @organ v15 answer
+  A1 @organ v14 under_answer
+  B0 echo e. @church_echo v13 answer
+  A2 @kick v13 slow_beat*2
+  C2 @hat v12 hats*2
+
+section fugue_walk 5w
+  C1 @organ v15 walk_high
+  A1 @organ v14 walk_low
+  B0 echo e. @church_echo v13 walk_high
+  A0 @organ_chord v13 {long Gm Cm F Bb} longd+4 {long A Dm} longd+4 {long Dm} longd+4
+  B2 @pedal_D v15 deep_G deep_C deep_F deep_Bb deep_E deep_A deep_D deep_E deep_D deep_A
+  A2 @kick v15 slow_beat*4 beat_fill
+  C2 @hat v13 hats*5
+
+section fugue_three_voices 2w
+  B1 @organ v15 subject+12
+  B0 echo e. @church_echo v12 subject+12
+  C1 @organ_wide v14 subject
+  A1 @organ v14 under_subject+12
+  A0 @organ_chord v13 long_fifth*4
+  C0 @organ v12 under_subject
+  B2 @pedal_D v15 deep_D*4
+  A2 @kick v15 strong_beat*2
+  C2 @hat v14 cymbal_and_hats hats
+
+section fugue_steps 4w
+  B1 @organ v15 steps_high+12
+  B0 echo e. @church_echo v12 steps_high+12
+  C1 @organ_wide v14 steps_high
+  A1 @organ v14 steps_middle+12
+  A0 @organ_chord v14 {long Dm Gm C F Bb} longd+4 {long A Dm}
+  C0 @organ v13 steps_low+12
+  B2 @pedal_D v15 steps_pedal
+  A2 @kick v15 strong_beat*3 beat_fill
+  C2 @hat v14 cymbal_and_hats hats*3
+
+; the subject is in the bass now, and the voice that was under it is on top
+section fugue_in_the_bass 2w
+  B1 @organ v14 under_subject+24
+  B0 echo e. @church_echo v11 under_subject+24
+  C1 @organ_wide v13 under_subject+12
+  A1 @organ v15 subject-12
+  A0 @organ_chord v14 long_fifth*4
+  C0 @organ v14 subject-12
+  B2 @organ_bass v15 subject-24
+  A2 @kick v15 strong_beat beat_fill
+  C2 @hat v14 cymbal_and_hats hats
+
+section hammer 4w
+  B1 @organ v15 hammer_melody+12
+  B0 echo e. @church_echo v13 hammer_melody+12
+  C1 @organ_wide v15 hammer_melody
+  A1 @organ v13 {quick_run A Dm G C F Bb} quick_rund+1 {quick_run D7}
+  A0 @organ_stab v13 {hammer A Dm G C F Bb} hammerd+1 {hammer D7}
+  C0 @organ_stab v13 {hammer A Dm G C F Bb} hammerd+1 {hammer D7}
+  B2 @pedal_D v15 hammer_pedal
+  A2 @kick v13 hammer_beat*3 beat_fill
+  C2 @cymbal v15 one_cymbal*4
+
+section slow_end 4w tempo 3
+  B1 @organ v15 slow_1+12
+  B0 echo e. @church_echo v13 slow_1+12
+  C1 @organ_wide v14 slow_1
+  A1 @organ v14 slow_2+12
+  A0 @organ v13 slow_3
+  C0 @organ v13 slow_2
+  B2 @pedal_D v15 slow_pedal
+  A2 @kettledrum v15 slow_drum
+  C2 @cymbal v15 one_cymbal rest_bar one_cymbal rest_bar

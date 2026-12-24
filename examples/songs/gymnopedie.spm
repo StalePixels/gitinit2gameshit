@@ -1,0 +1,174 @@
+spm 1
+title Gymnopedie No. 1
+by Stale Pixels
+credit Quotes the Gymnopedie No. 1, by Erik Satie (1866-1925)
+
+; Gymnopedie No. 1, for piano, by Erik Satie (1866-1925), 1888.
+;
+; Slow and quiet, for all nine channels. The melody, the chords and most of the bass are
+; Satie's. The bells, the wind and the choice of sounds are new.
+;
+;   B1  the melody                      B0  its echo
+;   B2  the bass, on the first beat
+;   A0 A1 C1  a chord of three real notes, from the second beat
+;   C0  bells: the notes of the chord, one after the other
+;   A2  the melody again, an octave lower, where the music is fullest
+;   C2  wind
+;
+; Look at the instruments first: slow starts, long ends and vibrato make the calm sound.
+; Then see how each section adds one part, and the last one takes them away.
+;
+; The music has three beats in a bar: h. is a bar, h is two beats, q is a beat.
+
+; ============ The sounds
+
+instrument melody           ; a flute: a soft start, and the vibrato comes late
+  steps 8 11 13*2 14*20 / 13*200
+  release 5
+  vibrato 26 8
+instrument melody_low       ; the same, softer
+  steps 6 9 11*3 12*20 / 11*200
+  release 5
+  vibrato 26 8
+instrument echo
+  steps 7 9 10*20 / 9*200
+  release 7
+instrument chord_note       ; a piano with a soft hammer
+  steps 10 13*4 12*10 11*16 10*24 / 9*200
+  release 5
+instrument bass
+  steps 11 14*6 13*20 12*30 / 11*200
+  release 5
+instrument bell
+  steps 14+12 13 12*3 11*4 10*5 9*6 8*8 7*10 6*12 5*14 / 4*200
+  release 4
+instrument wind             ; noise with no note, which rises and falls
+  steps 2n14x*10 3n13x*10 5n12x*10 6n11x*12 7n10x*14 8n9x*16 7n10x*14 6n11x*12 5n12x*12 3n13x*12 2n14x*12 / 0*200
+  release 6
+
+tune gymnopedie chips 3
+
+; ============ The melody, in four phrases
+
+pattern melody_1 bar h.
+  r:q F#5 A5 | G5 F#5 C#5 | B4 C#5 D5 | A4:h. |
+  F#4 | - | - | -:h r:q |
+pattern melody_2 bar h.
+  r:q F#5 A5 | G5 F#5 C#5 | B4 C#5 D5 | A4:h. |
+  C#5 | F#5 | E4 | - | -:h r:q |
+pattern melody_3 bar h.
+  A4:q B4 C5 | E5 D5 B4 | D5 C5 B4 | D5:h. | -:h D5:q |
+  E5 F5 G5 | A5 C5 D5 | E5 D5 B4 | D5:h. | -:h D5:q |
+pattern melody_4 bar h.
+  G5:h. | F#5 | B4:q A4 B4 | C#5 D5 E5 | C#5 D5 E5 | F#4:h. | C5 | D5 |
+
+; ============ The bass: one note in each bar
+
+pattern bass_two_bars bar h.
+  G2:h. | D2 |
+pattern bass_2_end bar h.
+  F#2:h. | B1 | E2 | E2 | D2 |
+pattern bass_3 bar h.
+  A1:h. | D2 | D2 | D2 | D2 | D2 | D2 | D2 | D2 | D2 |
+pattern bass_4 bar h.
+  E2:h. | F#2 | B1 | E2 | E2 | E2:q B2 E3 | A1:h. | D2 |
+
+; ============ The chords: the high, the middle and the low note, from the second beat
+
+pattern chord_high_two_bars bar h.
+  r:q F#4:h | r:q F#4:h |
+pattern chord_middle_two_bars bar h.
+  r:q D4:h | r:q C#4:h |
+pattern chord_low_two_bars bar h.
+  r:q B3:h | r:q A3:h |
+
+pattern chord_high_2_end bar h.
+  r:q F#4:h | r:q F#4:h | r:q B3:h | r:q G4:h | r:q D4:h |
+pattern chord_middle_2_end bar h.
+  r:q C#4:h | r:q D4:h | r:q G3:h | r:q D4:h | r:q A3:h |
+pattern chord_low_2_end bar h.
+  r:q A3:h | r:q B3:h | r:h. | r:q B3:h | r:q F3:h |
+
+pattern chord_high_3 bar h.
+  r:q E4:h | r:q E4:h | r:q E4:h | r:q A3:h | r:q A3:h |
+  r:q F4:h | r:q E4:h | r:q E4:h | r:q A3:h | r:q A3:h |
+pattern chord_middle_3 bar h.
+  r:q C4:h | r:q B3:h | r:q B3:h | r:q E3:h | r:q F#3:h |
+  r:q C4:h | r:q C4:h | r:q B3:h | r:q E3:h | r:q F#3:h |
+pattern chord_low_3 bar h.
+  r:q A3:h | r:q G3:h | r:q G3:h | r:q C3:h | r:q C3:h |
+  r:q A3:h | r:q A3:h | r:q G3:h | r:q C3:h | r:q C3:h |
+
+pattern chord_high_4 bar h.
+  r:q G4:h | r:q F#4:h | r:q F#4:h | r:q A4:h | r:q F#4:h | r:q D4 G4 | A4:h. | A4 |
+pattern chord_middle_4 bar h.
+  r:q E4:h | r:q C#4:h | r:q D4:h | r:q E4:h | r:q C#4:h | r:q A3 D4 | E4:h. | F#4 |
+pattern chord_low_4 bar h.
+  r:q B3:h | r:q A3:h | r:q B3:h | r:q C#4:h | r:q A3:h | r:h B3:q | C4:h. | D4 |
+
+; ============ Bells: the notes of each chord, half a beat each
+
+pattern bells_two_bars bar h.
+  G4:e B4 D5 F#5 D5 B4 | D4 A4 C#5 F#5 C#5 A4 |
+pattern bells_2_end bar h.
+  F#4:e A4 C#5 F#5 C#5 A4 | B4 D5 F#5 B5 F#5 D5 | E4 G4 B4 E5 B4 G4 | E4 G4 B4 D5 B4 G4 | D4 F4 A4 D5 A4 F4 |
+pattern bells_3 bar h.
+  A4:e C5 E5 A5 E5 C5 | G4 B4 E5 G5 E5 B4 | G4 B4 E5 G5 E5 B4 | E4 A4 C5 E5 C5 A4 | F#4 A4 C5 D5 C5 A4 |
+  F4 A4 C5 F5 C5 A4 | E4 A4 C5 E5 C5 A4 | G4 B4 E5 G5 E5 B4 | E4 A4 C5 E5 C5 A4 | F#4 A4 C5 D5 C5 A4 |
+
+; ============ Wind: one breath takes four bars
+
+pattern wind_four_bars bar h.
+  C4:4h. |
+pattern wind_two_bars bar h.
+  C4:2h. |
+pattern wind_one_bar bar h.
+  C4:h. |
+
+; ============ The song
+
+section chords_alone 4h. tempo 3.25 loop
+  B2 @bass v14 bass_two_bars*2
+  A0 @chord_note v14 chord_low_two_bars*2
+  A1 @chord_note v14 chord_middle_two_bars*2
+  C1 @chord_note v14 chord_high_two_bars*2
+  C2 @wind v14 wind_four_bars
+
+section phrase_1 8h.
+  B1 @melody v15 melody_1
+  B0 echo e. @echo v13 melody_1
+  B2 @bass v14 bass_two_bars*4
+  A0 @chord_note v14 chord_low_two_bars*4
+  A1 @chord_note v14 chord_middle_two_bars*4
+  C1 @chord_note v14 chord_high_two_bars*4
+  C2 @wind v14 wind_four_bars*2
+
+section phrase_2 9h.
+  B1 @melody v15 melody_2
+  B0 echo e. @echo v13 melody_2
+  C0 @bell v13 bells_two_bars*2 bells_2_end
+  B2 @bass v14 bass_two_bars*2 bass_2_end
+  A0 @chord_note v14 chord_low_two_bars*2 chord_low_2_end
+  A1 @chord_note v14 chord_middle_two_bars*2 chord_middle_2_end
+  C1 @chord_note v14 chord_high_two_bars*2 chord_high_2_end
+  C2 @wind v15 wind_four_bars*2 wind_one_bar
+
+section phrase_3 10h.
+  B1 @melody v15 melody_3
+  B0 echo e. @echo v13 melody_3
+  C0 @bell v14 bells_3
+  A2 @melody_low v13 melody_3-12
+  B2 @bass v15 bass_3
+  A0 @chord_note v15 chord_low_3
+  A1 @chord_note v15 chord_middle_3
+  C1 @chord_note v15 chord_high_3
+  C2 @wind v15 wind_four_bars*2 wind_two_bars
+
+section phrase_4 8h.
+  B1 @melody v15 melody_4
+  B0 echo e. @echo v13 melody_4
+  B2 @bass v14 bass_4
+  A0 @chord_note v14 chord_low_4
+  A1 @chord_note v14 chord_middle_4
+  C1 @chord_note v14 chord_high_4
+  C2 @wind v14 wind_four_bars*2

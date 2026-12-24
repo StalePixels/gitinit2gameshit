@@ -12,6 +12,8 @@ Compile with `-I` pointing at this repo's `src/` folder.
 
 The folder needs no newer core than 3.01. The [sound](sound.md) folder, a sample player, is separate: it uses the DACs, and this one uses the AY chips.
 
+The [web tracker](https://www.stalepixels.com/dev/gi2gh/tracker/) plays, edits and writes songs in a browser. [examples/songs](../examples/songs/README.md) has complete songs as source.
+
 ## Where the parts go
 
 | Part | Place |
