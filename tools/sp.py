@@ -850,6 +850,14 @@ zcc_opt.def
 *.sp-tmp
 """
 
+# What the project's AGENTS.md says about the commands of 0.3.0. sp_upgrade.py
+# adds it to an older project.
+AGENTS_COMMANDS_0_3_0 = """- `sp.py size` lists the bytes that each bank and page uses and has free, after
+  a build. With a bank or page name, or `main`, it lists what is in it.
+- `sp.py trk compile SONG.spm --out FILE` compiles a song for the music player,
+  the framework's `tracker` folder (`docs/tracker.md`).
+"""
+
 AGENTS_MD = """# {name}
 
 A {kind} for the ZX Spectrum Next, written in C for z88dk with zsdcc. It uses
@@ -889,7 +897,7 @@ the framework at `{lib}` (the `sp_` functions).
 - `sp.py core set VERSION` states the core version the project requires, for
   example 3.03.03. A framework folder that needs a newer core stops the build.
 - `sp.py check` compiles every framework file.
-
+{commands}
 Your own `.c` files go in the `.lst` of the bank, or of main memory, where they
 belong. Code in a bank runs at 0xC000; call it from main memory with `sp_far16`
 or `sp_far16_ptr`. Code in a page runs at 0xC000 too; call it with `sp_far8` or
@@ -978,7 +986,7 @@ def cmd_new(args, out):
     files = {
         "Makefile": makefile_text(name, build_type),
         "zpragma.inc": ZPRAGMA_NEX if build_type == "nex" else ZPRAGMA_DOTN,
-        "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output,
+        "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output, commands=AGENTS_COMMANDS_0_3_0,
                                       kind="NEX program" if build_type == "nex" else "dot command"),
         os.path.join("src", "main.c"): (MAIN_C_EMPTY_NEX if build_type == "nex" else MAIN_C_EMPTY_DOTN).format(name=name)
         if args.empty else MAIN_C.format(
@@ -2164,7 +2172,7 @@ def cmd_check(args, out):
     out.append("make check passed")
 
 
-@command("desktop", "build", help="build the program for this computer, with SDL3 (docs/desktop.md)",
+@command("desktop", "build", help="experimental: build the program for this computer, with SDL3 (docs/desktop.md)",
          args=[(("--out",), {"metavar": "DIR", "help": "the build folder; default build/desktop in the project"}),
                (("--define", "-D"), {"dest": "defines", "action": "append", "default": [], "metavar": "NAME[=VALUE]",
                                      "help": "a define for the compiler, as in the program's own CFLAGS"}),

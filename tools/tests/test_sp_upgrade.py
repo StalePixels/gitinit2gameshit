@@ -65,6 +65,37 @@ class UpgradeTests(unittest.TestCase):
             status = sp_upgrade.main(["-C", self.root] + list(argv))
         return status, out.getvalue()
 
+    # -- the 0.3.0 step -------------------------------------------------------
+
+    def upgrade_from_0_2_0(self, agents, main="int main(void)\n{\n    return 0;\n}\n"):
+        self.make(makefile=sp.makefile_text("keys", "nex", "0.2.0"))
+        self.write("AGENTS.md", agents)
+        self.write("src/main.c", main)
+        status, text = self.run_tool("--yes", target="0.3.0")
+        self.assertEqual(status, 0, text)
+        self.assertEqual(self.read("Makefile"), sp.makefile_text("keys", "nex", "0.3.0"))
+        self.assertEqual(self.read("src/main.c"), main)
+        return text
+
+    def test_0_3_0_adds_the_commands_to_agents_md(self):
+        check = "- `sp.py check` compiles every framework file.\n"
+        self.upgrade_from_0_2_0("# keys\n\n" + check + "\nMine.\n")
+        self.assertEqual(self.read("AGENTS.md"), "# keys\n\n" + check + sp.AGENTS_COMMANDS_0_3_0 + "\nMine.\n")
+
+    def test_0_3_0_leaves_an_edited_agents_md(self):
+        for text in ("# keys\nMy own file.\n",
+                     "- `sp.py check` compiles every framework file.\n- `sp.py size` is good.\n"):
+            self.upgrade_from_0_2_0(text)
+            self.assertEqual(self.read("AGENTS.md"), text)
+
+    def test_0_3_0_lists_addresses_cast_to_a_pointer(self):
+        text = self.upgrade_from_0_2_0("", "uint8_t *p = (uint8_t *)0x4000;\nuint8_t *q = SP_PTR(0x6000);\n"
+                                           "volatile uint16_t *r = (volatile uint16_t *)(0x5C78);\nint n = (n * 2) + 0x10;\n")
+        self.assertIn("src/main.c:1:", text)
+        self.assertIn("src/main.c:3:", text)
+        self.assertNotIn("src/main.c:2:", text)
+        self.assertNotIn("src/main.c:4:", text)
+
     # -- the Makefile ---------------------------------------------------------
 
     def test_unedited_makefile_becomes_the_new_template(self):
@@ -168,6 +199,14 @@ class UpgradeTests(unittest.TestCase):
         status, text = self.run_tool(target=sp.framework_version())
         self.assertEqual(status, 0, text)
         self.assertIn("Nothing to do", text)
+
+    def test_the_examples_are_current_with_the_framework(self):
+        folder = os.path.join(FRAMEWORK, "examples")
+        for name in sorted(os.listdir(folder)):
+            makefile = os.path.join(folder, name, "Makefile")
+            if os.path.isfile(makefile):
+                with self.subTest(name), open(makefile) as f:
+                    self.assertEqual(sp_upgrade.project_version(f.read()), sp.framework_version())
 
     def test_newer_marker_is_an_error(self):
         self.make(makefile=sp.makefile_text("keys", "nex", "9.0.0"))

@@ -1,5 +1,7 @@
 # Desktop builds
 
+**Experimental.** Desktop builds are not ready for general use, and can change in any version.
+
 `sp.py desktop build` compiles a project's C source for macOS or Linux. The library's own source runs on top of a model of the Next: its RAM and MMU slots, NextRegs, ports, screen layers, sprites, frame interrupt and AY chips. SDL3 gives the window, the sound and the input.
 
 ```sh

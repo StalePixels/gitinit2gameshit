@@ -409,6 +409,8 @@ Runs `make check` in the framework, which compiles every library file with zsdcc
 
 `sp.py desktop build [--out DIR] [--data FILE] [-D NAME[=VALUE]] [-I DIR] [--sanitize]`
 
+**Experimental.** Desktop builds are not ready for general use, and can change in any version.
+
 Builds the project for this computer, with SDL3, in `build/desktop/`. The program has the name in the `NAME` line of the `Makefile`. It needs a C compiler, SDL3 with `pkg-config`, and Docker, which it uses once to read z88dk's names. [desktop.md](desktop.md) says what a program must keep to.
 
 - `--out DIR`: another build folder.
@@ -587,6 +589,11 @@ A step searches the project's own text files. It leaves out every `build/` folde
 - `banks.mk`, written again: each bank rule compiles `$(SP_SRCS_NAME)`, and every page is linked at 0xC000 ([Pages](#pages)).
 - Each line of `zpragma.inc` that sets `CRT_ORG_BANK_NN_L` or `CRT_ORG_BANK_NN_H` to 0xC000 for a page of the project is removed, because `banks.mk` sets it. A line for a section that is not a page, or with another address, stays.
 - Each line of a project list that names the file of a library function with a list of its own becomes that function's `@` line. The other lines stay as they are. Two lines that bring the same file compile it once, so a line for a function that another line's list also brings can stay.
+
+0.3.0: no change to the build.
+
+- `AGENTS.md`: the lines about `sp.py size` and `sp.py trk`, after the line about `sp.py check`. The step leaves the file as it is when that line is not there, or when the file names one of the two commands.
+- The report of addresses that the project casts to a pointer, such as `(uint8_t *)0x4000`. A program for the Next needs no change. [`SP_PTR`](mem.md#fixed-addresses) gives the same code, and an experimental [desktop build](desktop.md) needs it.
 
 ### Errors
 

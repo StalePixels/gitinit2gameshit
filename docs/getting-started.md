@@ -106,6 +106,8 @@ Main memory is small, so larger programs put code in 16K banks. Code in a bank r
 
 6. Run `python3 lib/gitinit2gameshit/tools/sp.py audit`. It reports each place where code in one bank, or in main memory, uses a function or data in another bank without `sp_far16` or one of the other calls in [mem.md](mem.md). The linker does not report this, and the program then jumps into whatever bank is mapped. See [tools.md](tools.md).
 
+7. Run `python3 lib/gitinit2gameshit/tools/sp.py size`. It lists the bytes that each bank uses and has free. With a bank's name, it lists every function and data item in it ([tools.md](tools.md#sppy-size)).
+
 The same steps work for a dot command. There, `sp_far16` finds the RAM page that NextZXOS gave to bank 40 in `_z_page_table`.
 
 ## Using converted graphics
@@ -194,6 +196,10 @@ An emulator of the ZX Spectrum Next that runs NextZXOS from an SD card image run
 Do not copy files into an SD card image while an emulator has it open. Close the emulator first, or the card's file system can be damaged.
 
 Layer 2 is shown above the ULA screen, so the picture covers the NextZXOS screen while the program runs.
+
+## Music
+
+The `tracker` folder plays songs on the three AY chips from the frame interrupt, with the program's own sound effects over them. A song is a text file, `.spm`, and `sp.py trk compile` turns it into the data that the player reads. [tracker.md](tracker.md#adding-it-to-a-program) has the steps, and [examples/songs](../examples/songs/README.md) has songs to start from.
 
 ## Checks in the library
 

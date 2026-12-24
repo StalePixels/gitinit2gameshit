@@ -1,14 +1,16 @@
 # Changelog
 
-## 0.3.0 - WIP
+## 0.3.0 - 20261224
 
-- `sp.py desktop build`: builds a project for macOS or Linux with SDL3, from the same C source, with the `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `tracker` and `zxn` folders, the three AY chips, the PT3 player of vt_sound in C, and esxDOS files ([docs/desktop.md](docs/desktop.md)).
 - New folder `tracker`: a music player for the three AY chips, for core 3.01. It plays tunes on one, two or three chips from the frame interrupt, at the same speed at 50 and 60 Hz, and fades from one to the next. The program's effects function puts its registers over the tune's before the chips are written. It does not play `.pt3` files ([docs/tracker.md](docs/tracker.md)).
 - Songs for the `tracker` folder can have an envelope that follows the note or comes from the pattern, period offsets and slides in steps and patterns, glides with a speed, starts inside an instrument or chord, tunings, notes from A0, and packed data ([docs/tracker.md](docs/tracker.md#the-song)).
 - `sp.py trk compile`: compiles a song, a `.spm` text file, into the data that the `tracker` folder plays ([docs/tools.md](docs/tools.md#sppy-trk)).
 - `examples/songs`: complete songs as `.spm` source ([examples/songs/README.md](examples/songs/README.md)).
 - `SP_PTR(address)`: a pointer to a CPU address that has no C name. On a Next it is the plain cast; a desktop build needs it ([docs/mem.md](docs/mem.md#fixed-addresses)). The examples and the library use it. The built code is the same.
 - `sp.py size`: the bytes each bank and page uses and has free, from the link map; with a bank or page name, or `main`, every function and data item in it, largest first, with its source file ([docs/tools.md](docs/tools.md#sppy-size)).
+- `sp_upgrade.py` has a 0.3.0 step: it adds the new commands to a project's `AGENTS.md`, and lists the addresses that the project casts to a pointer. No project has to change for this version ([docs/tools.md](docs/tools.md#the-steps)).
+- The examples are at the framework's version, with the build of 0.2.0: `@` lines in file lists. Their programs are the same.
+- `sp.py desktop build`, experimental and not ready for general use: builds a project for macOS or Linux with SDL3, from the same C source, with the `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `tracker` and `zxn` folders, the three AY chips, the PT3 player of vt_sound in C, and esxDOS files ([docs/desktop.md](docs/desktop.md)).
 
 ## 0.2.0 - 20261214
 

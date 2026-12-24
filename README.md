@@ -33,7 +33,9 @@ A program built as a dot command (`-subtype=dotn`) must also pass `-Ddotn` to zc
 
 [docs/mem.md](docs/mem.md) and [docs/layer2.md](docs/layer2.md) give the details.
 
-## Desktop builds
+## Desktop builds (experimental)
+
+**Experimental.** Desktop builds are not ready for general use, and can change in any version.
 
 `sp.py desktop build` builds a project for macOS or Linux with SDL3, from the same C source. The program runs on a model of the Next's screen layers, sprites, sound chips and memory. It cannot run Z80 assembly, and it says nothing about speed on a Next. [docs/desktop.md](docs/desktop.md) has the rules.
 
@@ -66,7 +68,7 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | `src/sound` | [docs/sound.md](docs/sound.md) |
 | `src/tracker` | [docs/tracker.md](docs/tracker.md) |
 | `src/zxn` | [docs/zxn.md](docs/zxn.md) |
-| `desktop` | [docs/desktop.md](docs/desktop.md) |
+| `desktop` (experimental) | [docs/desktop.md](docs/desktop.md) |
 | `tools` | [docs/tools.md](docs/tools.md) |
 | `tools` (graphics) | [docs/gfx.md](docs/gfx.md) |
 | `tools` (data files) | [docs/tools.md](docs/tools.md#sp_dfpy) |

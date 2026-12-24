@@ -879,5 +879,19 @@ def step_0_2_0(up):
         up.propose(rel, "".join(l + "\n" for l in out))
 
 
+@step("0.3.0", "sp.py size and sp.py trk in AGENTS.md, and the addresses that SP_PTR is for")
+def step_0_3_0(up):
+    # The line that sp.py new wrote last in the list of commands.
+    check = "- `sp.py check` compiles every framework file.\n"
+    if os.path.isfile(os.path.join(up.root, "AGENTS.md")):
+        text = up.read("AGENTS.md")
+        if check in text and "sp.py size" not in text and "sp.py trk" not in text:
+            up.propose("AGENTS.md", text.replace(check, check + sp.AGENTS_COMMANDS_0_3_0, 1))
+    up.find([r"\(\s*(?:(?:const|volatile|unsigned|signed)\s+)*\w+\s*\*\s*\)\s*\(?\s*0[xX][0-9A-Fa-f]+"],
+            "Addresses cast to a pointer:",
+            "a program for the Next needs no change. SP_PTR (docs/mem.md) gives the same code, and an "
+            "experimental desktop build needs it.", globs=("*.c", "*.h"))
+
+
 if __name__ == "__main__":
     sys.exit(main())

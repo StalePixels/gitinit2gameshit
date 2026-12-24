@@ -33,6 +33,7 @@ The compiled tunes have the C name `sp_trk_data`. The effects function can also 
    sp.py lib add sp_trk_frame main
    sp.py lib add sp_trk_tick music
    sp.py lib add sp_trk_init main
+   sp.py lib add sp_irq_im2_on main
    ```
 
 2. Compile the song in the `Makefile`. This rule comes after `include banks.mk`:
@@ -53,7 +54,12 @@ The compiled tunes have the C name `sp_trk_data`. The effects function can also 
 4. Start the player before the interrupt handler, and call it from the handler:
 
    ```c
+   #include "irq/irq.h"
+   #include "mem/mem.h"
+   #include "tracker/tracker.h"
+
    #define BANK_MUSIC 40
+   #define IM2_TABLE SP_PTR(0xBFE0)     /* the 32 bytes above the stack of a NEX */
 
    void isr(void)
    {

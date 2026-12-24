@@ -33,6 +33,10 @@ the framework at `../..` (the `sp_` functions).
   name, or `main`. Read its warnings: they quote the doc rules about where the
   function may be linked.
 - `sp.py check` compiles every framework file.
+- `sp.py size` lists the bytes that each bank and page uses and has free, after
+  a build. With a bank or page name, or `main`, it lists what is in it.
+- `sp.py trk compile SONG.spm --out FILE` compiles a song for the music player,
+  the framework's `tracker` folder (`docs/tracker.md`).
 
 Your own `.c` files go in the `.lst` of the bank, or of main memory, where they
 belong. Code in a bank runs at 0xC000; call it from main memory with `sp_far16`
