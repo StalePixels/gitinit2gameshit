@@ -165,7 +165,7 @@ It holds no code. The functions that use it can be in a bank.
 
 **Calls** none.
 
-**Since** `0.2.1`
+**Since** `0.3.0`
 
 ## sp_trk_init
 
@@ -188,7 +188,7 @@ Turns the three AY chips on, in stereo with channel A on the left, B in the midd
 
 **Calls** `sp_trk_state`, `sp_video_is_60hz`.
 
-**Since** `0.2.1`
+**Since** `0.3.0`
 
 ## sp_trk_frame
 
@@ -206,7 +206,7 @@ One frame of sound: runs `sp_trk_tick` in the music bank, on a stack of its own.
 
 **Calls** `sp_trk_state`, `sp_far16`. It runs `sp_trk_tick` through `sp_far16`, in the music bank. Add `sp_trk_tick` to that bank.
 
-**Since** `0.2.1`
+**Since** `0.3.0`
 
 ## sp_trk_tick
 
@@ -237,7 +237,7 @@ The routines that run for each channel, and the one that writes a chip, are asse
 
 **Calls** `sp_trk_state`, and the effects function given to `sp_trk_init`.
 
-**Since** `0.2.1`
+**Since** `0.3.0`
 
 ## The song
 

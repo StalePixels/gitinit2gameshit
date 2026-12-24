@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 - WIP
+## 0.3.0 - WIP
 
 - `sp.py desktop build`: builds a project for macOS or Linux with SDL3, from the same C source, with the `df`, `draw`, `dma`, `input`, `irq`, `layer2`, `mem`, `palette`, `rand`, `sprite`, `text`, `tilemap`, `tracker` and `zxn` folders, the three AY chips, the PT3 player of vt_sound in C, and esxDOS files ([docs/desktop.md](docs/desktop.md)).
 - New folder `tracker`: a music player for the three AY chips, for core 3.01. It plays tunes on one, two or three chips from the frame interrupt, at the same speed at 50 and 60 Hz, and fades from one to the next. The program's effects function puts its registers over the tune's before the chips are written. It does not play `.pt3` files ([docs/tracker.md](docs/tracker.md)).

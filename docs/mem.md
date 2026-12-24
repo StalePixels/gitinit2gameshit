@@ -177,7 +177,7 @@ On a Next it is the cast `(uint8_t *)(address)` and gives the same code. In a de
 - Stay inside the 8K slot of the address, or use slots with consecutive pages. The next slot's memory follows only when its page is the next page.
 - Do not use it where C needs a constant, for example to give a global its value.
 
-**Since** 0.2.1.
+**Since** 0.3.0.
 
 ## Checks and the caller
 

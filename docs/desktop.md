@@ -105,4 +105,4 @@ SP_DESKTOP_FRAMES=250 SP_DESKTOP_KEYS="10 p 30, 100 space 2" SP_DESKTOP_SHOT=las
 - **Banking mistakes.** Code and named data are always there.
 - **Hardware timing.** The zxnDMA copies in no time, and nothing happens between two lines of the program.
 
-**Since** 0.2.1.
+**Since** 0.3.0.
