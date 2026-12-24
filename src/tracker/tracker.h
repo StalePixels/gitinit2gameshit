@@ -31,7 +31,16 @@ typedef struct {
     uint8_t reg[11];            /* registers 0 to 10 */
     uint8_t env_low, env_high;  /* registers 11 and 12 */
     uint8_t env_shape;          /* register 13 */
-    uint8_t env_start;          /* 1: write registers 11 to 13 in this tick */
+    uint8_t env_start;          /* 1: write registers 11 to 13 in this tick; 2: 11 and 12 */
+    /* The rest is the player's own. */
+    uint8_t env_on;             /* the tune moves the period of the envelope: */
+    uint16_t env_base;          /* it is the sum of these three */
+    int16_t env_slide;
+    int8_t env_add;
+    uint8_t noise;              /* added to the noise periods of the tune */
+    int16_t env_step;           /* what env_slide moves by, */
+    uint8_t env_ticks;          /* every so many ticks */
+    uint8_t env_left;
 } sp_trk_chip_t;
 
 /* The program's effects: called in every tick between the player and the

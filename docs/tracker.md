@@ -65,7 +65,7 @@ The compiled tunes have the C name `sp_trk_data`. The effects function can also 
 
 ## Choosing a tune
 
-`sp_trk_tune` is the tune that the program wants, from 1 in the order of the song, or 0 for none. When it differs from the tune that plays, the player fades the old tune out, in about 0.6 seconds, and then starts the new one. The same number again changes nothing, so a tune goes on through a change of scene that wants the same tune.
+`sp_trk_tune` is the tune that the program wants, from 1 in the order of the song, or 0 for none. When it differs from the tune that plays, the player fades the old tune out, in about 0.6 seconds, and then starts the new one. The same number again changes nothing, so a tune goes on through a change of scene that wants the same tune. A tune sounds the same whatever played before it.
 
 `sp_trk_playing` is the tune that plays now, `sp_trk_chips` the number of chips it uses, and `sp_trk_ticks` the ticks since it started, 50 a second. While a tune fades they still describe that tune.
 
@@ -109,7 +109,7 @@ static void put(uint8_t chip, uint8_t n, uint16_t period, uint8_t volume)
 - **A free chip.** With a tune on two chips, the effects can use every channel of chip 0. With a tune on one chip, chips 0 and 1 are free.
 - **A borrowed channel.** With a tune on three chips, an effect takes a channel from the tune. Songs keep their least important voice on `B0` for this. `sp_trk_chips` tells the effects function which of the two it has to do. It is the number for the tune that sounds, also while it fades, so chip 0 is not free until the tick in which the fade ends.
 - **Noise.** A chip has one noise period, register 6, for its three channels.
-- **The envelope.** `sp.py trk compile` refuses an instrument with the envelope on chip 0, because an effect in the middle of one could not give it back. An effect on a free chip can use the envelope: it sets `env_low`, `env_high` and `env_shape`, sets `env_start` to 1 in its first tick, and has bit 4 set in the channel's volume.
+- **The envelope.** `sp.py trk compile` refuses the envelope on chip 0, because an effect in the middle of one could not give it back. An effect on a free chip can use the envelope: it sets `env_low`, `env_high` and `env_shape`, sets `env_start` to 1 in its first tick, and has bit 4 set in the channel's volume.
 
 The effects function runs in the interrupt, on the player's stack, with the music bank at 0xC000 to 0xFFFF. It must put back any MMU slot that it changes.
 
@@ -218,6 +218,7 @@ typedef struct {
     uint8_t env_low, env_high;
     uint8_t env_shape;
     uint8_t env_start;
+    /* and fields of the player's own */
 } sp_trk_chip_t;
 
 extern sp_trk_chip_t sp_trk_chip[SP_TRK_CHIPS];
@@ -226,7 +227,7 @@ extern const uint8_t sp_trk_data[];
 
 One tick of the sound: moves the tune on, calls the effects function, and writes the three chips. `sp_trk_frame` calls it. Link it in the music bank, with the compiled tunes as `sp_trk_data`.
 
-`sp_trk_chip` is in the same file, so it is in the music bank. `reg` has registers 0 to 10 of each chip. `env_low`, `env_high` and `env_shape` are registers 11 to 13, which are written only in a tick with `env_start` at 1, because a write to register 13 starts the envelope again.
+`sp_trk_chip` is in the same file, so it is in the music bank. `reg` has registers 0 to 10 of each chip. `env_low`, `env_high` and `env_shape` are registers 11 to 13, which are written only in a tick with `env_start` at 1, because a write to register 13 starts the envelope again. With `env_start` at 2 the tick writes only registers 11 and 12: the period changes and the envelope goes on. The tick sets `env_start` to 0 after it writes the chips. In the first tick of a tune it is 1 for the chips that the tune uses. The fields after `env_start` belong to the player. An effect must not change them.
 
 The routines that run for each channel, and the one that writes a chip, are assembly. `sp_trk_tick.c` also holds them in C, commented out, for reference.
 
@@ -279,6 +280,8 @@ section verse 2w tempo 2.25 loop
 - `chips 3` plays on nine channels. `chips 2` plays on the last six and leaves chip 0 to the effects. `chips 1` plays on the last three.
 - The channels are `A0 B0 C0 A1 B1 C1 A2 B2 C2`: the letter is the channel, and the number is the chip.
 - A section has a name and a length. The sections play in order, and the tune goes back to the one with the word `loop`. Each tune has exactly one.
+- After `chips 3` can come `pack`, `tuning NAME` or both. `pack` writes runs of events that are there more than once only once, so the data takes less room. The tune sounds the same. It helps most with songs that a converter made. For `tuning` see [Tunings](#tunings).
+- Under the `tune` line can be the lines `key D minor` and `job A1 voice`, for an editor. The key is a note and `major` or `minor`. A job is a channel of the tune and `tune`, `voice`, `bass`, `chords`, `drums` or `echo`. The compiler checks them, and they do not change the data.
 - `tempo` is the ticks for a row. There are 50 ticks a second. 2 is 125 quarter notes a minute, 2.5 is 100.
 - A channel's line has its instrument, its volume `v0` to `v15` (3 dB a step), and its patterns. `+12` or `-3` after a pattern transposes it by semitones, and `*2` plays it twice. The patterns must fill the section. A channel with no line rests.
 - `{pad C Am*2 G7}` plays a pattern once for each chord, moved from C to the chord's root, at most 5 semitones down or 6 up: `padM` for a major chord, `padm` for a minor one, `pad7` for a seventh, or `pad` when there is only one.
@@ -291,14 +294,30 @@ pattern march bar w
   A4:q D5:e. D5:s D5:h | ~E5:q r:q C5.M:h |
 ```
 
-- A note is a letter, `#` or `b`, and an octave, from `C1` to `B8`. After `:` comes its length, which stays until another one is written.
+- A note is a letter, `#` or `b`, and an octave, from `C1` to `B8`. `A0`, `Bb0` and `B0` work too. A tune that uses one of them goes up to `Ab8`. After `:` comes its length, which stays until another one is written.
 - Lengths are `w h q e s` for the whole to the sixteenth, 48 to 3 rows, `T` and `t` for the triplet quarter and eighth, 8 and 4 rows, and any number of rows. A dot makes a length half as long again, `2w` is two, and `h+e` adds.
 - `r` is a rest, and `-` holds the last note. `~` before a note slides to it from the last one, without a new start.
 - `C5.M` plays the chord `M` on C5, as a fast arpeggio. The note is the lowest one of the chord.
 - `@name`, `v12` and `t2.5` change the instrument, the volume and the tempo from the next note. The tempo is for all channels.
+- `-.M` goes on with the last note and starts the chord `M`. `-.` goes on without a chord.
 - `( ... )*4` repeats.
 - A pattern before the first tune belongs to every tune.
 - With `bar w`, the compiler checks that each `|` is at the end of a bar.
+
+These words stand before the note, hold or rest where they start:
+
+| Word | What it does |
+|---|---|
+| `e10,37` | Starts the chip's envelope with shape 10 and period 37, for instruments with `envelope notes`. |
+| `e-` | The envelope is off in this channel. |
+| `e+3/2`, `e-3` | The period of the chip's envelope moves by 3 every 2nd tick, or every tick. `e+0` stops it. |
+| `n6` | Adds 6 to every noise period on the chip from now on. `n0` ends it. |
+| `s+5/2`, `s-5` | The period of the note moves by 5 every 2nd tick, or every tick, until the next note starts. More period is a lower pitch. `s+5/0` moves it once. `s0` stops the slide. |
+| `g5/2`, `g5` | The next note comes from the pitch of the last one, 5 period units every 2nd tick, or every tick. `g5 D5` starts the instrument again, `g5 ~D5` does not, and `g5 -` takes the note back to its own pitch after a slide. With `!`, as in `g5!`, it leaves out a slide that the last note had. |
+| `o12`, `o.3`, `o12.3` | The instrument starts at its tick 12, and the chord at its note 3, both from 0. On a hold they jump there. |
+| `x3/2` | The note sounds for 3 ticks and is silent for 2, again and again. `x3/0` cuts it after 3. A slide or a glide ends `x`, and `x` ends a slide. |
+
+During a glide with `g` the chord plays from the old note, so the compiler checks that note too.
 
 ### Instruments and chords
 
@@ -312,11 +331,27 @@ instrument violin
 
 - `steps` is the volume, tick by tick. `*8` holds a step for 8 ticks. After the last step the sound goes back to the one after `/`, or stays on the last one.
 - A step can have `+12` or `-2` for a pitch in semitones from the note, `n6` for noise with period 6, `x` for no tone, and `e` for the chip's envelope in place of the volume. They come in that order: `15+12n6`, `14n7x`.
+- More parts of a step, in the order `15>+12s-3n6xeP+2*8`: `<` and `>` after the volume make the sound one level louder or quieter in every tick, and it stays. `p+5` adds 5 to the period for this step. `s+5` adds 5 in every tick, and it stays. `n+2` is noise with a period that goes up by 2 in every tick. `P+5` and `S+5` are `p` and `s` for the period of the chip's envelope. A step cannot have both noise and `P` or `S`. What stays goes back to 0 when a note starts.
 - `release` is the ticks for each volume step after a rest. 0 stops at once.
 - `vibrato` has a delay in ticks, and a depth: the pitch moves by twice the period divided by 2 to that power, so a bigger number is a smaller vibrato.
 - `chord` is the ticks for each note of a chord, 1 when it is not there.
 - `detune` is added to the period.
 - `envelope` has the shape and period of the chip's envelope. Each chip has one envelope and one noise period for its three channels.
+- `buzz 12` makes the envelope follow the note, for steps with `e`. The number is the shape: 8, 10, 12 or 14. `buzz 10 1:2` sounds an octave under the note and `buzz 10 2:1` an octave above it.
+- `envelope notes` takes the envelope from the words `e10,37` and `e-` in the pattern. While it is off, a step with `e` plays its own volume.
+- `scale` makes the volume of the channel a fraction: `v5` is a third of the step's volume. Without it each number less is 3 dB less.
+- A chord with a `/`, as in `chord run 0 4 7 / 12 7`, goes back to the note after it.
+
+### Tunings
+
+```
+tuning old
+  3832 3600 3424 3200 3032 2856 2696 2544 2400 2272 2136 2016
+  ...
+tune title chips 2 tuning old
+```
+
+A tuning has 96 periods, 1 to 4095, for `C1` to `B8`. `tuning old from A0` starts at another note. A tune without a tuning plays in equal temperament with A4 at 440 Hz. Each tuning that a song uses takes 192 bytes.
 
 ## The data
 
@@ -330,9 +365,11 @@ All numbers of two bytes have the low byte first, and every offset is from the s
 | 2 | offset of the list of offsets of the chords |
 | 4 | offset of each tune, in the order of the song |
 
-- An instrument has 8 bytes: release, vibrato delay, vibrato depth, chord ticks, detune, envelope shape, envelope period. Then come its steps, 4 bytes each: ticks, level, pitch, noise period. The level has the volume in bits 0 to 3, bit 4 for no tone, bit 5 for noise and bit 6 for the envelope. A step with 0 ticks ends the list, and its second byte is how many bytes to go back.
-- A chord has its number of notes, then the semitones of each.
-- A tune has the number of chips, then the offset of the events of each channel, A0 first.
+- An instrument has 8 bytes: release, vibrato delay, vibrato depth, chord ticks, detune, envelope shape, envelope period. Then come its steps, 4 bytes each: ticks, level, pitch, noise period. The level has the volume in bits 0 to 3, bit 4 for no tone, bit 5 for noise and bit 6 for the envelope. A step with 0 ticks ends the list, and its second byte is how many bytes to go back. When that is 0, the number is in the two bytes after it.
+- Bits 4 to 7 of the envelope shape are flags: 0x10 for `scale`, 0x20 for `buzz`, 0x40 for `envelope notes`, and 0x80 when the steps have offsets. With `buzz`, the two bytes of the period are a multiplier from 128 to 255 and a shift: the envelope's period is the tone's, times the multiplier, shifted right by 8 and by the shift.
+- Bit 7 of the level is a long step, with two more bytes: the offset of the period in bits 0 to 11, and 0x1000 when it stays, 0x2000 when the noise or envelope offset stays, 0x4000 for `<` and 0x8000 for `>`. The noise byte is the offset of the envelope's period in a step with no noise.
+- A chord has its number of notes, then the semitones of each. With bit 7 of the number set, one more byte has the note to go back to, from 0.
+- A tune has the number of chips, then the offset of the events of each channel, A0 first. With bit 7 of the number set, one more offset has the 96 periods of its tuning. The notes in its events count from the first note of the tuning.
 
 | Event | Bytes after it | What |
 |---|---|---|
@@ -347,4 +384,16 @@ All numbers of two bytes have the low byte first, and every offset is from the s
 | 103 | | the end of a pattern |
 | 104 | 2 | go on at this offset |
 | 105 | 2 | tempo, ticks for a row times 256 |
+| 106 | 3 | the envelope: shape, period |
+| 107 | | the envelope is off in this channel |
+| 108 | 3 | slide of the envelope's period: step, ticks |
+| 109 | 1 | number added to the noise periods of the chip |
+| 110 | 3 | slide of the note: step, ticks. 0, 0 stops it |
+| 111 | 3 | glide: speed, ticks. Bit 15 of the speed is the `!` |
+| 112 | 2 | tick of the instrument and note of the chord to start at, 255 for none |
+| 113 | 2 | ticks that the note sounds, ticks that it is silent |
+| 114 | 1 | chord, as 101, from its first note |
+| 115 | 2 | go on at this offset, up to 116 |
+| 116 | | go on after the 115 |
+| 117 | 1 | tempo in whole ticks |
 | 128 to 255 | | the length of the notes, rests and holds after it, 1 to 128 rows |

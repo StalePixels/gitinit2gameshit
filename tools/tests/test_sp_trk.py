@@ -73,6 +73,8 @@ class TrkTests(unittest.TestCase):
         return self.word(data, self.word(data, 2 + 2 * tune) + 1 + 2 * channel)
 
     def assertStops(self, want, *parts):
+        if os.path.exists(self.out):
+            os.remove(self.out)
         status, text = self.run_tool(*parts)
         self.assertEqual(status, 1, text)
         self.assertRegex(text, want)
@@ -146,10 +148,118 @@ class TrkTests(unittest.TestCase):
         self.assertStops(r"does not fit in its byte", SOUNDS.replace("release 2", "release 300"), TUNE)
         self.assertStops(r"no tune", SOUNDS)
 
+    def test_envelope_words_stay_off_the_first_chip(self):
+        song = "tune t chips 3\npattern p\n  e8,40 C4:q\nsection s 1q tempo 2 loop\n  %s @beep p\n"
+        self.assertStops(r"a pattern sets the envelope", SOUNDS, song % "A0")
+        self.data(SOUNDS, song % "A1")
+
     def test_the_envelope_stays_off_the_first_chip(self):
         score = "tune t chips 3\nsection s 1q tempo 2 loop\n  %s @buzz shared\n"
         self.assertStops(r"buzz uses the envelope", SOUNDS, score % "B0")
         self.data(SOUNDS, score % "B1")
+
+    def steps(self, line, *more):
+        """The bytes of an instrument with these steps, from its head on."""
+        data = self.data("instrument i\n  steps %s\n%s" % (line, "".join("  %s\n" % m for m in more)),
+                         "tune t chips 1\npattern p\n  C4:q\nsection s 1q tempo 2 loop\n  A2 @i p\n")
+        at = self.word(data, self.word(data, 0))
+        return list(data[at:self.word(data, 4)])
+
+    def one(self, words, tune="tune t chips 1", head=SOUNDS):
+        """The bytes of the events of a pattern, after the instrument and the volume."""
+        rows = sp_trk.Pattern("x", 0)
+        rows.read(words.split(), {"M": 0})
+        data = self.data(head, "%s\npattern p\n  %s\nsection s %d tempo 2 loop\n  A2 @beep p\n" % (tune, words, rows.rows))
+        at = self.events(data, 1, 6)
+        return list(data[at + 7:data.index(104, at + 7)])
+
+    def test_long_steps(self):
+        self.assertEqual(self.steps("15s-3n+2*4 9>P-2")[8:],
+                         [4, 15 | 0xA0, 0, 2, 0xFD, 0x3F, 1, 9 | 0x80, 0, 254, 0, 0x80, 0, 6])
+        self.assertEqual(self.steps("15<p+5")[5], 0x80)
+        self.assertEqual(self.steps("15eP+2")[8:12], [1, 15 | 0x40, 0, 2])
+        self.assertStops("not a step", "instrument i\n  steps 15n4P+1\n")
+        self.assertStops("from -2048 to 2047", "instrument i\n  steps 15p+2048\n")
+
+    def test_a_way_back_of_two_bytes(self):
+        data = self.steps("1 / " + "2 3 " * 35)
+        self.assertEqual(data[-4:], [0, 0, 280 & 255, 280 >> 8])
+
+    def test_the_envelope_of_an_instrument(self):
+        self.assertEqual(self.steps("15e", "buzz 12")[5:8], [12 | 0x20, 128, 3])
+        self.assertEqual(self.steps("15e", "buzz 10 2:1")[5:8], [10 | 0x20, 128, 5])
+        self.assertEqual(self.steps("15e", "buzz 12 3:2", "scale")[5:8], [12 | 0x30, 171, 4])
+        self.assertEqual(self.steps("15e", "envelope notes")[5], 0x40)
+        self.assertStops("too far from the note", "instrument i\n  steps 15e\n  buzz 12 1:9\n")
+        self.assertStops("no envelope line", "instrument i\n  steps 15e\n  buzz 12\n  envelope 8 20\n", SOUNDS, TUNE)
+
+    def test_pattern_words(self):
+        self.assertEqual(self.one("e10,300 e+3/2 n6 C4:q"), [106, 10, 44, 1, 108, 3, 0, 2, 109, 6, 101, 0, 139, 36])
+        self.assertEqual(self.one("s-5 C4:q s0 -"), [110, 251, 255, 1, 101, 0, 139, 36, 110, 0, 0, 0, 97])
+        self.assertEqual(self.one("g5/2 C4:q g5! -"), [111, 5, 0, 2, 101, 0, 139, 36, 111, 5, 128, 1, 97])
+        self.assertEqual(self.one("o12 C4:q o.3 x3/2 - e- -"), [112, 12, 255, 101, 0, 139, 36, 112, 255, 3, 113, 3, 2, 97, 107, 97])
+        self.assertEqual(self.one("C4:q -.M C4.M -."), [101, 0, 139, 36, 114, 1, 97, 36, 114, 0, 97])
+        self.assertStops("a number from 1 to 15", SOUNDS, "tune t chips 1\npattern p\n  e16,3 C4\n")
+
+    def test_a_chord_that_goes_back_to_a_later_note(self):
+        data = self.data("chord run 0 4 / -1 7\n", SOUNDS, TUNE)
+        at = self.word(data, self.word(data, 2))
+        self.assertEqual(list(data[at:at + 6]), [0x84, 0, 4, 255, 7, 2])
+        self.assertStops("a chord with /", "chord run 0 4 /\n")
+
+    def test_notes_under_c1_and_tunings(self):
+        self.assertEqual(self.one("A0:q C1 A1"), [101, 0, 139, 0, 3, 12])
+        self.assertStops("from A0 to B8", SOUNDS, "tune t chips 1\npattern p\n  Ab0\n")
+        periods = "tuning old\n" + "  100 200 300 400\n" * 24
+        data = self.data(periods, SOUNDS, TUNE.replace("chips 1", "chips 1 tuning old"))
+        at = self.word(data, 4)
+        self.assertEqual(data[at], 0x81)
+        self.assertEqual([self.word(data, self.word(data, at + 19) + 2 * i) for i in (0, 1, 95)], [100, 200, 400])
+        self.assertEqual(self.word(data, at + 19) & 1, 0)
+        self.assertStops("4 periods, not 96", "tuning old\n  1 2 3 4\n", SOUNDS, TUNE)
+
+    def test_the_note_that_a_glide_comes_from_is_in_range(self):
+        song = "chord low 0 -12\ntune t chips 1\npattern p\n  %s\nsection s 1h tempo 2 loop\n  A2 @beep p\n"
+        self.assertStops("leaves", SOUNDS, song % "C1:q g5 C3.low")
+        self.data(SOUNDS, song % "C1:q C3.low")
+
+    def test_a_hold_with_a_chord_and_a_place_is_checked_with_its_instrument(self):
+        high = "chord up 0 12\ninstrument high\n  steps 15+50\ntune t chips 1\npattern p\n  C4:q %s\n" \
+               "section s 1h tempo 2 loop\n  A2 @beep p\n"
+        self.assertStops("C4 with high leaves", SOUNDS, high % "@high o0 -.up")
+        self.data(SOUNDS, high % "@high -.up")
+        self.data(SOUNDS, high % "@high o0 -.")
+
+    def test_a_note_out_of_range_stops_with_steps_that_bring_it_back(self):
+        song = "instrument down\n  steps 15-12\ntune t chips 1\npattern p\n  B8:q\nsection s 1q tempo 2 loop\n  A2 @down p%s\n"
+        self.assertStops("with down leaves", SOUNDS, song % "+1")
+        self.data(SOUNDS, song % "")
+
+    def test_pack(self):
+        song = "tune t chips 1%s\npattern p\n  ( @beep C4:e v9 @buzz E4 v15 G4 )*4 ( @beep C4:e v9 @buzz E4 v15 G4 )*2 r\n" \
+               "section s 114 tempo 2 loop\n  A2 @beep p\n"
+        plain, packed = self.data(SOUNDS, song % ""), self.data(SOUNDS, song % " pack")
+        self.assertLess(len(packed), len(plain))
+
+        def played(data):
+            sizes, out, at, back = sp_trk.ARGUMENTS, [], self.events(data, 1, 6), 0
+            while data[at] != 104:
+                size = 1 + sizes.get(data[at], 0)
+                if data[at] == 115:
+                    back, at = at + 3, self.word(data, at + 1)
+                elif data[at] == 116:
+                    at = back
+                else:
+                    out.append([105, 0, data[at + 1]] if data[at] == 117 else list(data[at:at + size]))
+                    at += size
+            return out
+        self.assertEqual(played(packed), played(plain))
+
+    def test_lines_for_editors_do_not_change_the_data(self):
+        marked = TUNE.replace("chips 1\n", "chips 1\n  key D minor\n  job A2 bass\n")
+        self.assertEqual(self.data(SOUNDS, marked), self.data(SOUNDS, TUNE))
+        self.assertStops("a key is a note", SOUNDS, TUNE.replace("chips 1\n", "chips 1\n  key H minor\n"))
+        self.assertStops("a job has a channel", SOUNDS, TUNE.replace("chips 1\n", "chips 1\n  job A1 bass\n"))
 
     def test_a_missing_file(self):
         out = io.StringIO()

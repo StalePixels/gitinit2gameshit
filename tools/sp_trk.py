@@ -26,6 +26,18 @@ BANK = 16384            # the player reads the data in one 16K bank
 NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 VERSION = 1             # of the .spm format
 LENGTHS = {"w": 48, "h": 24, "q": 12, "e": 6, "s": 3, "z": 1.5, "T": 8, "t": 4, "u": 2}
+LOWEST = -3             # the note A0
+LOW_PERIODS = [         # from A0: the tuning of a tune with a note under C1
+    3977, 3754, 3543,
+    3345, 3157, 2980, 2812, 2655, 2506, 2365, 2232, 2107, 1989, 1877, 1772,
+    1672, 1578, 1490, 1406, 1327, 1253, 1182, 1116, 1053, 994, 939, 886,
+    836, 789, 745, 703, 664, 626, 591, 558, 527, 497, 469, 443,
+    418, 395, 372, 352, 332, 313, 296, 279, 263, 249, 235, 221,
+    209, 197, 186, 176, 166, 157, 148, 140, 132, 124, 117, 111,
+    105, 99, 93, 88, 83, 78, 74, 70, 66, 62, 59, 55,
+    52, 49, 47, 44, 41, 39, 37, 35, 33, 31, 29, 28,
+    26, 25, 23, 22, 21, 20, 18, 17, 16]
+JOBS = ("tune", "voice", "bass", "chords", "drums", "echo")
 CHANNELS = ["A0", "B0", "C0", "A1", "B1", "C1", "A2", "B2", "C2"]
 
 
@@ -34,13 +46,13 @@ class ScoreError(Exception):
 
 
 def note_number(text):
-    """C1 is 0."""
+    """C1 is 0, and A0, the lowest note, is LOWEST."""
     m = re.fullmatch(r"([A-G])(#|b)?(\d)", text)
     if not m:
         raise ScoreError(f"{text}: not a note")
     n = NAMES[m[1]] + {"#": 1, "b": -1, None: 0}[m[2]] + 12 * (int(m[3]) - 1)
-    if not 0 <= n < 96:
-        raise ScoreError(f"{text}: the notes go from C1 to B8")
+    if not LOWEST <= n < 96:
+        raise ScoreError(f"{text}: the notes go from A0 to B8")
     return n
 
 
@@ -93,32 +105,102 @@ def chord_cells(words, patterns):
     return out
 
 
+STEP = re.compile(r"(\d+)([<>])?([+-]\d+)?(?:([ps])([+-]\d+))?(?:n([+-]?\d+))?(x)?(e)?(?:([PS])([+-]\d+))?(?:\*(\d+))?")
+PERIOD_STAYS, OTHER_STAYS, UP, DOWN = 0x1000, 0x2000, 0x4000, 0x8000       # bits of a long step's number
+SCALE, BUZZ, NOTES, MOVES = 0x10, 0x20, 0x40, 0x80                         # bits of an instrument's shape
+
+
+def in_range(value, low, high, text):
+    if not low <= value <= high:
+        raise ScoreError(f"{text}: a number from {low} to {high}")
+    return value
+
+
+def buzz(shape, ratio):
+    """The multiplier and the shift that make the envelope's period from the tone's."""
+    m = re.fullmatch(r"(\d+):(\d+)", ratio)
+    if shape not in (8, 10, 12, 14) or not m or not int(m[1]) or not int(m[2]):
+        raise ScoreError("buzz has a shape, 8, 10, 12 or 14, and a ratio such as 2:1")
+    n = int(m[1]) * (32 if shape in (10, 14) else 16)       # the period is that of the tone, times m[2] / n
+    shift, by = 0, 0
+    while by < 128:
+        by = (2 * 256 * 2 ** shift * int(m[2]) + n) // (2 * n)
+        shift += 1
+    shift -= 1
+    if by == 256:
+        by, shift = 128, shift - 1
+    if shift < 1 or by > 255 or shift > 15:
+        raise ScoreError(f"buzz {shape} {ratio}: the envelope is too far from the note")
+    return by, shift
+
+
 class Instrument:
     def __init__(self, name):
         self.name = name
-        self.steps = []         # (ticks, volume, pitch, noise or None, tone, envelope)
+        self.steps = []         # (ticks, volume, pitch, noise or None, tone, envelope, move, envelope offset)
+        self.kind = 0           # SCALE, BUZZ, NOTES, MOVES
         self.loop = None
         self.release = 1
         self.vibrato = (0, 0)
         self.chord = 1
         self.detune = 0
         self.envelope = (0, 0)
+        self.fixed = False      # it has an envelope line
 
     def read_steps(self, words):
         for w in words:
             if w == "/":
                 self.loop = len(self.steps)
                 continue
-            m = re.fullmatch(r"(\d+)([+-]\d+)?(?:n(\d+))?(x)?(e)?(?:\*(\d+))?", w)
-            if not m or int(m[1]) > 15 or int(m[3] or 0) > 31 or not 1 <= int(m[6] or 1) <= 255:
+            m = STEP.fullmatch(w)
+            if not m or int(m[1]) > 15 or not 1 <= int(m[11] or 1) <= 255 or (m[6] and m[9]):
                 raise ScoreError(f"{w}: not a step")
-            self.steps.append((int(m[6] or 1), int(m[1]), int(m[2] or 0),
-                               None if m[3] is None else int(m[3]), not m[4], bool(m[5])))
+            noise = None if m[6] is None else int(m[6])
+            slides = bool(m[6]) and m[6][0] in "+-"
+            if noise is not None:
+                in_range(noise, *((-127, 127) if slides else (0, 31)), w)
+            other = in_range(int(m[10] or 0), -128, 127, w)
+            move = in_range(int(m[5] or 0), -2048, 2047, w) & 0xFFF
+            move |= {"s": PERIOD_STAYS}.get(m[4], 0) | {"<": UP, ">": DOWN}.get(m[2], 0)
+            if slides or m[9] == "S":
+                move |= OTHER_STAYS
+            if move or m[9]:
+                self.kind |= MOVES
+            self.steps.append((int(m[11] or 1), int(m[1]), int(m[3] or 0), noise, not m[7], bool(m[8]), move, other))
+
+    def uses_envelope(self):
+        return bool(self.kind & (BUZZ | NOTES)) or any(s[5] or s[7] for s in self.steps)
+
+
+def pattern_word(w):
+    """What a word such as e10,37 or s-5/2 changes, as (kind, value), or None."""
+    m = re.fullmatch(r"e(\d+),(\d+)", w)
+    if m:
+        return "env", (in_range(int(m[1]), 1, 15, w), in_range(int(m[2]), 0, 65535, w))
+    if w == "e-":
+        return "env_off", None
+    if w == "s0":
+        return "slide", (0, 0)
+    m = re.fullmatch(r"([es])([+-]\d+)(?:/(\d+))?", w) or re.fullmatch(r"(g)(\d+)(?:/(\d+))?!?", w)
+    if m:
+        kind = {"e": "env_slide", "s": "slide", "g": "porta"}[m[1]]
+        return kind, (in_range(int(m[2]), -32767, 32767, w) | (0x8000 if w[-1] == "!" else 0), in_range(int(m[3] or 1), 0, 255, w))
+    m = re.fullmatch(r"n(\d+)", w)
+    if m:
+        return "noise", in_range(int(m[1]), 0, 31, w)
+    m = re.fullmatch(r"o(\d+)?(?:\.(\d+))?", w)
+    if m and w != "o":
+        return "place", tuple(255 if x is None else in_range(int(x), 0, 254, w) for x in m.groups())
+    m = re.fullmatch(r"x(\d+)/(\d+)", w)
+    if m:
+        return "gate", (in_range(int(m[1]), 0, 255, w), in_range(int(m[2]), 0, 255, w))
+    return None
 
 
 class Pattern:
     """events: (what, rows, note, chord, changes); what is note, glide, rest or hold.
-    changes: the @instrument, volume and tempo set just before the event."""
+    changes: the @instrument, volume and tempo set just before the event, and
+    the words of pattern_word()."""
 
     def __init__(self, name, bar):
         self.name = name
@@ -156,6 +238,10 @@ class Pattern:
             if re.fullmatch(r"t[\d.]+", w):
                 self.changes.append(("tempo", float(w[1:])))
                 continue
+            change = pattern_word(w)
+            if change:
+                self.changes.append(change)
+                continue
             head, _, length = w.partition(":")
             if length:
                 self.length = rows_of(length)
@@ -164,6 +250,12 @@ class Pattern:
                 what = "rest"
             elif head == "-":
                 what = "hold"
+            elif head[:2] == "-.":
+                what, chord = "hold", head[2:]
+                if chord and chord not in chords:
+                    raise ScoreError(f"{w}: no chord {chord}")
+                self.changes.append(("arp", chord or None))
+                chord = None
             else:
                 if head[0] == "~":
                     what, head = "glide", head[1:]
@@ -189,15 +281,24 @@ class Line:
         self.ins, self.volume, self.echo, self.cells = None, 15, 0, []      # cells: (pattern, transpose)
 
 
+class Tuning:
+    def __init__(self, name, first=0):
+        self.name, self.first, self.periods = name, first, []       # first: the note of the first period
+
+
 class Tune:
     def __init__(self, name, chips, shared):
-        self.name, self.chips = name, chips
+        self.pack = False
+        self.key, self.jobs = "", {}        # for editors; the data has neither
+        self.name, self.chips, self.tuning = name, chips, None      # tuning: a Tuning, or None for the player's own
         self.patterns, self.sections = dict(shared), []
 
 
 class Score:
     def __init__(self):
         self.instruments, self.chords, self.tunes = {}, {}, []
+        self.chord_loops = {}   # chord: where it goes back to, for one with a /
+        self.tunings = {}
         self.shared = {}        # the patterns that every tune has
         self.title, self.by, self.credits = "", "", []
 
@@ -218,7 +319,10 @@ class Score:
                     raise ScoreError(f"{path}:{number}: {e}") from None
                 except (AttributeError, IndexError, KeyError, ValueError):
                     raise ScoreError(f"{path}:{number}: not understood: {' '.join(words)}") from None
-        wrong = []
+        wrong = [f"tuning {t.name}: {len(t.periods)} periods, not 96" for t in self.tunings.values()
+                 if len(t.periods) != 96]
+        wrong += [f"instrument {i.name}: buzz makes its own envelope, so it has no envelope line"
+                  for i in self.instruments.values() if i.kind & BUZZ and i.fixed]
         for t in self.tunes:
             for s in t.sections:
                 for c, l in s.lines.items():
@@ -243,8 +347,22 @@ class Score:
             self.credits.append(" ".join(words[1:]))
             return None, tune
         if kind == "chord":
-            self.chords[name] = [int(w) for w in words[2:]]
+            notes = words[2:]
+            if "/" in notes:
+                self.chord_loops[name] = notes.index("/")
+                notes.remove("/")
+                if not self.chord_loops[name] < len(notes) < 128:
+                    raise ScoreError("a chord with / has a note after it, and at most 127 notes")
+            self.chords[name] = [int(w) for w in notes]
             return None, tune
+        if kind == "tuning":
+            first = 0
+            if len(words) > 2:
+                if words[2] != "from":
+                    raise ScoreError(f"{words[2]}: not known")
+                first = NAMES[words[3][0]] + {"#": 1, "b": -1}.get(words[3][1:-1], 0) + 12 * (int(words[3][-1]) - 1)
+            now = self.tunings[name] = Tuning(name, first)
+            return now, tune
         if kind == "instrument":
             now = self.instruments[name] = Instrument(name)
             return now, tune
@@ -252,8 +370,17 @@ class Score:
             if words[2] != "chips" or words[3] not in ("1", "2", "3"):
                 raise ScoreError("a tune has chips 1, 2 or 3")
             tune = Tune(name, int(words[3]), self.shared)
+            rest = words[4:]
+            while rest:
+                w = rest.pop(0)
+                if w == "pack":
+                    tune.pack = True
+                elif w == "tuning" and rest and rest[0] in self.tunings:
+                    tune.tuning = self.tunings[rest.pop(0)]
+                else:
+                    raise ScoreError(f"{w} {' '.join(rest)}: no such tuning" if w == "tuning" else f"{w}: not known")
             self.tunes.append(tune)
-            return None, tune
+            return tune, tune
         if kind == "pattern":
             patterns = tune.patterns if tune else self.shared
             if name in patterns:
@@ -283,10 +410,35 @@ class Score:
                 now.read_steps(values)
             elif key in ("release", "chord", "detune"):
                 setattr(now, key, int(values[0]))
+            elif key == "envelope" and values == ["notes"]:
+                now.kind |= NOTES
+                now.fixed = True
             elif key in ("vibrato", "envelope"):
                 setattr(now, key, (int(values[0]), int(values[1])))
+                if key == "envelope":
+                    in_range(int(values[0]), 0, 15, "envelope")
+                    now.fixed = True
+            elif key == "scale" and not values:
+                now.kind |= SCALE
+            elif key == "buzz":
+                by, shift = buzz(int(values[0]), values[1] if len(values) > 1 else "1:1")
+                now.envelope = (int(values[0]), by | shift << 8)
+                now.kind |= BUZZ
             else:
                 raise ScoreError(f"{key}: not known")
+        elif isinstance(now, Tune):
+            if words[0] == "key":
+                if len(words) != 3 or not re.fullmatch(r"[A-G](#|b)?", words[1]) or words[2] not in ("major", "minor"):
+                    raise ScoreError("a key is a note and major or minor, such as D minor")
+                now.key = " ".join(words[1:])
+            elif words[0] == "job":
+                if len(words) != 3 or words[1] not in CHANNELS[9 - 3 * now.chips:] or words[2] not in JOBS:
+                    raise ScoreError(f"a job has a channel of the tune and one of {', '.join(JOBS)}")
+                now.jobs[words[1]] = words[2]
+            else:
+                raise ScoreError(f"{words[0]}: not known")
+        elif isinstance(now, Tuning):
+            now.periods += [in_range(int(w), 1, 4095, w) for w in words]
         elif isinstance(now, Pattern):
             now.read(words, self.chords)
         elif isinstance(now, Section):
@@ -323,6 +475,11 @@ def read(path):
 # ---------------------------------------------------------------------------
 
 REST, HOLD, GLIDE, INS, VOLUME, CHORD, CALL, RETURN, JUMP, TEMPO = range(96, 106)
+ENV, ENV_OFF, ENV_SLIDE, NOISE, SLIDE, PORTA, PLACE, GATE, ARP = range(106, 115)
+PHRASE, PHRASE_END, TICKS = range(115, 118)
+ARGUMENTS = {INS: 1, VOLUME: 1, CHORD: 1, CALL: 3, JUMP: 2, TEMPO: 2, ENV: 3, ENV_SLIDE: 3, NOISE: 1, SLIDE: 3,
+             PORTA: 3, PLACE: 2, GATE: 2, ARP: 1, PHRASE: 2, TICKS: 1}
+LONGEST = 64            # events in a phrase
 
 
 class Bytes:
@@ -368,6 +525,8 @@ class Compiler:
     def __init__(self, score):
         self.score = score
         self.out = Bytes()
+        self.low = Tuning("", LOWEST)
+        self.low.periods = LOW_PERIODS
         self.ins = {n: i for i, n in enumerate(score.instruments)}
         self.chords = {n: i + 1 for i, n in enumerate(score.chords)}
 
@@ -378,16 +537,35 @@ class Compiler:
             self.out.data += bytes([INS, self.ins[value]])
         elif kind == "volume":
             self.out.data += bytes([VOLUME, 15 - value])
+        elif kind == "env":
+            self.out.data += bytes([ENV, value[0]])
+            self.out.word(value[1])
+        elif kind == "env_off":
+            self.out.data += bytes([ENV_OFF])
+        elif kind in ("env_slide", "slide", "porta"):
+            self.out.data += bytes([{"env_slide": ENV_SLIDE, "slide": SLIDE, "porta": PORTA}[kind]])
+            self.out.word(value[0] & 0xFFFF)
+            self.out.data.append(value[1])
+        elif kind == "noise":
+            self.out.data += bytes([NOISE, value])
+        elif kind in ("place", "gate"):
+            self.out.data += bytes([PLACE if kind == "place" else GATE, *value])
+        elif kind == "arp":
+            self.out.data += bytes([ARP, self.chords[value] if value else 0])
         else:
             self.out.data += bytes([TEMPO])
             self.out.word(round(value * 256))
 
-    def reach(self, note, chord, name):
-        """Stops when a note, with its chord and the pitches of its instrument, leaves the period table."""
-        for x in self.score.chords[chord] if chord else [0]:
-            for step in self.score.instruments[name].steps:
-                if not 0 <= note + x + step[2] < 96:
-                    raise ScoreError(f"{note_name(note)} with {name} leaves C1 to B8")
+    def reach(self, note, chord, name, tune):
+        """Stops when a note, alone or with its chord and the pitches of its instrument, leaves the tune's periods.
+        A tune with a note from A0 to B0 gets the tuning that has them."""
+        steps = [step[2] for step in self.score.instruments[name].steps]
+        for n in [note] + [note + x + y for x in (self.score.chords[chord] if chord else [0]) for y in steps]:
+            if not tune.tuning and LOWEST <= n < 0:
+                tune.tuning = self.low
+            first = tune.tuning.first if tune.tuning else 0
+            if not first <= n < first + 96:
+                raise ScoreError(f"{note_name(note)} with {name} leaves {note_name(first)} to {note_name(first + 95)}")
 
     def write_events(self, events, shift=0):
         out = self.out.data
@@ -395,6 +573,8 @@ class Compiler:
         for what, rows, note, name, changes in events:
             for c in changes:
                 self.change(*c)
+                if c[0] == "arp":
+                    chord = c[1]
             if what in ("note", "glide") and name != chord:
                 out += bytes([CHORD, self.chords[name] if name else 0])
                 chord = name
@@ -425,10 +605,14 @@ class Compiler:
                         use[name] = use.get(name, 0) + 1
         key = lambda *w: (tune.name,) + w
         out.mark(key("head"))
-        out.data.append(tune.chips)
+        out.data.append(tune.chips | (0x80 if tune.tuning else 0))
         for c in CHANNELS:
             out.offset(key("channel", c))
+        if tune.tuning:
+            out.offset(("tuning", tune.tuning))
+        first_note = tune.tuning.first if tune.tuning else 0
         first = CHANNELS[9 - 3 * tune.chips]
+        start = len(out.data)
         for c in CHANNELS:
             out.mark(key("channel", c))
             if CHANNELS.index(c) < CHANNELS.index(first):
@@ -445,11 +629,11 @@ class Compiler:
                 self.change("ins", line.ins)
                 self.change("volume", line.volume)
                 if line.echo:
-                    self.write_events(events_of(tune, line, s.rows))
+                    self.write_events(events_of(tune, line, s.rows), -first_note)
                     continue
                 for name, shift in line.cells:
                     if use[name] == 1 or len(tune.patterns[name].events) < 3:
-                        self.write_events(tune.patterns[name].events, shift)
+                        self.write_events(tune.patterns[name].events, shift - first_note)
                     else:
                         out.data.append(CALL)
                         out.offset(key("pattern", name))
@@ -459,8 +643,65 @@ class Compiler:
         for name in tune.patterns:
             if use.get(name, 0) > 1 and len(tune.patterns[name].events) >= 3:
                 out.mark(key("pattern", name))
-                self.write_events(tune.patterns[name].events)
+                self.write_events(tune.patterns[name].events, -first_note)
                 out.data.append(RETURN)
+        if tune.pack:
+            self.pack(start)
+
+    def pack(self, start):
+        """Writes the events from offset start on again, with a phrase in place of each
+        run of events that is there more than once."""
+        out = self.out
+        data, wanted, places = out.data[start:], dict(out.wanted), {}
+        for name, at in out.places.items():
+            if at >= start:
+                places.setdefault(at - start, []).append(name)
+        out.wanted = [w for w in out.wanted if w[0] < start]
+        del out.data[start:]
+        events, at = [], 0          # [bytes, the name of its offset or None, the names of this place]
+        while at < len(data):
+            size = 1 + ARGUMENTS.get(data[at], 0)
+            code = bytes(data[at:at + size])
+            if code[0] == TEMPO and not code[1]:
+                code = bytes([TICKS, code[2]])
+            events.append([code, wanted.get(start + at + 1) if code[0] in (CALL, JUMP) else None, places.get(at, [])])
+            at += size
+        phrases = []
+        for length in range(LONGEST, 1, -1):
+            groups, run = {}, 0
+            for i, (code, _, names) in enumerate(events):
+                if code[0] in (CALL, RETURN, JUMP, PHRASE):
+                    run = 0
+                    continue
+                run = 1 if names else run + 1
+                if run >= length:
+                    first = i - length + 1
+                    groups.setdefault(b"".join(e[0] for e in events[first:i + 1]), []).append(first)
+            taken = {}              # event: the phrase that has it, or None after the first event of one
+            for code, firsts in groups.items():
+                use, free = [], 0
+                for first in firsts:
+                    if first >= free and first not in taken and first + length - 1 not in taken:
+                        use.append(first)
+                        free = first + length
+                if len(use) * (len(code) - 3) > len(code) + 1:
+                    name = ("phrase", start, len(phrases))
+                    phrases.append((name, code))
+                    for first in use:
+                        taken.update(dict.fromkeys(range(first + 1, first + length)))
+                        taken[first] = name
+            if taken:
+                events = [[bytes([PHRASE, 0, 0]), taken[i], e[2]] if taken.get(i) else e
+                          for i, e in enumerate(events) if taken.get(i, True)]
+        for code, name, names in events:
+            for n in names:
+                out.mark(n)
+            if name:
+                out.wanted.append((len(out.data) + 1, name))
+            out.data += code
+        for name, code in phrases:
+            out.mark(name)
+            out.data += code + bytes([PHRASE_END])
 
     def run(self):
         out, score = self.out, self.score
@@ -477,17 +718,33 @@ class Compiler:
         for n, i in score.instruments.items():
             out.mark(("ins", n))
             shape, period = i.envelope
-            out.data += bytes([i.release, i.vibrato[0], i.vibrato[1], i.chord, i.detune, shape, period & 0xFF, period >> 8])
-            for ticks, volume, pitch, noise, tone, env in i.steps:
+            out.data += bytes([i.release, i.vibrato[0], i.vibrato[1], i.chord, i.detune, shape | i.kind,
+                               period & 0xFF, period >> 8])
+            starts = []
+            for ticks, volume, pitch, noise, tone, env, move, other in i.steps:
+                starts.append(len(out.data))
                 level = volume | (0 if tone else 0x10) | (0 if noise is None else 0x20) | (0x40 if env else 0)
-                out.data += bytes([ticks, level, pitch & 0xFF, noise or 0])
-            loop = len(i.steps) - 1 if i.loop is None else i.loop
-            out.data += bytes([0, 4 * (len(i.steps) - loop)])
+                out.data += bytes([ticks, level | (0x80 if move else 0), pitch & 0xFF,
+                                   (other if noise is None else noise) & 0xFF])
+                if move:
+                    out.word(move)
+            back = len(out.data) - starts[len(i.steps) - 1 if i.loop is None else i.loop]
+            out.data += bytes([0, back]) if back < 256 else bytes([0, 0, back & 0xFF, back >> 8])
         for n, c in score.chords.items():
             out.mark(("chord", n))
-            out.data += bytes([len(c)] + [x & 0xFF for x in c])
+            loop = score.chord_loops.get(n)
+            out.data += bytes([len(c) | (0 if loop is None else 0x80)] + [x & 0xFF for x in c])
+            if loop is not None:
+                out.data.append(loop)
         for t in score.tunes:
             self.tune(t)
+        for tuning in [*score.tunings.values(), self.low]:
+            if any(t.tuning is tuning for t in score.tunes):
+                if len(out.data) & 1:
+                    out.data.append(0)
+                out.mark(("tuning", tuning))
+                for period in tuning.periods:
+                    out.word(period)
         return out.finish()
 
 
@@ -502,27 +759,52 @@ def check(score):
                     raise ScoreError(f"tune {t.name}, section {s.name}: {c} is not on its chips")
                 if not l.ins:
                     raise ScoreError(f"tune {t.name}, section {s.name}, {c}: no @instrument")
+                if c[1] == "0" and any(k[:3] == "env" for p, _ in l.cells for e in t.patterns[p].events for k, v in e[4]):
+                    raise ScoreError(f"tune {t.name}, section {s.name}, {c}: a pattern sets the envelope, and an "
+                                     "effect on the first chip cannot give it back")
                 used = {l.ins} | {v for p, _ in l.cells for e in t.patterns[p].events for k, v in e[4] if k == "ins"}
                 for i in used:
                     if i not in score.instruments:
                         raise ScoreError(f"section {s.name}: no instrument {i}")
-                    if c[1] == "0" and any(x[5] for x in score.instruments[i].steps):
+                    if c[1] == "0" and score.instruments[i].uses_envelope():
                         raise ScoreError(f"tune {t.name}, section {s.name}, {c}: {i} uses the envelope, and an "
                                             "effect on the first chip cannot give it back")
 
 
 def check_range(compiler, score):
+    """Stops when a note leaves the periods of its tune. During a glide with g the
+    chord plays from the note before it, so that one has to be in range too."""
     for t in score.tunes:
-        for s in t.sections:
-            for l in s.lines.values():
-                ins = l.ins
-                for what, n, note, chord, changes in events_of(t, l, s.rows):
-                    ins = dict(changes).get("ins", ins)
-                    if note is not None:
+        again = [s.loop for s in t.sections].index(True)
+        for _ in range(2):          # twice, because the first note under C1 changes the range
+            for c in CHANNELS:
+                notes, chord, playing = None, None, None        # what the channel can be at
+                for s in t.sections + t.sections[again:]:
+                    line = s.lines.get(c)
+                    if not line:
+                        continue
+                    ins = line.ins
+                    for what, _, note, name, changes in events_of(t, line, s.rows):
+                        changes = dict(changes)
+                        ins = changes.get("ins", ins)
+                        if note is not None:
+                            before = notes or {t.tuning.first if t.tuning else 0}
+                            notes, chord = {note}, name
+                            if "porta" in changes:
+                                notes |= before
+                            playing = {ins} | (playing or set() if what == "glide" else set())
+                        elif notes and what == "hold" and ("arp" in changes or "place" in changes):
+                            chord = changes.get("arp", chord)
+                            if "place" in changes:
+                                playing = {ins}
+                        else:
+                            continue
                         try:
-                            compiler.reach(note, chord, ins)
+                            for n in notes:
+                                for i in playing:
+                                    compiler.reach(n, chord, i, t)
                         except ScoreError as e:
-                            raise ScoreError(f"tune {t.name}, section {s.name}: {e}") from None
+                            raise ScoreError(f"tune {t.name}, section {s.name}, {c}: {e}") from None
 
 
 def compile_song(path):
