@@ -45,7 +45,8 @@
  *     of the dma folder (used by the clear functions) and the static data
  *     of sp_l2_320_rect_fill_dma (the DMA reads the colour from it) must
  *     not lie in 0x0000-0x3FFF;
- *   - the functions that map reads (the pixel_get functions, the 640
+ *   - the functions that map reads (the pixel_get functions,
+ *     sp_l2_256_fill_runs, the 640
  *     pixel_put, pixel_put_clip, rect_fill with z88dk's memset, and
  *     blit16_masked, and the zx7_load and zx7_load_page functions with
  *     z88dk's dzx7_standard) must not be linked in 0x0000-0x3FFF;
@@ -168,6 +169,12 @@
  * block by 180 degrees. */
 #define SP_L2_FLIP_X  0x01   /* mirror left to right */
 #define SP_L2_FLIP_Y  0x02   /* mirror top to bottom */
+
+/* Run directions for sp_l2_256_fill_runs. */
+#define SP_L2_RUN_LEFT   0
+#define SP_L2_RUN_RIGHT  1
+#define SP_L2_RUN_UP     2
+#define SP_L2_RUN_DOWN   3
 
 /* Port 0x123B bits that z88dk's <arch/zxn.h> has no name for. */
 #define SP_L2_PORT_READ_ENABLE    0x04   /* map Layer 2 for memory reads */
@@ -479,6 +486,38 @@ int16_t sp_l2_256_pixel_get(uint8_t x, uint8_t y);
  * Calls: none.
  */
 void sp_l2_256_rect_fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t colour);
+
+/*
+ * sp_l2_256_fill_runs
+ * Fills an area in 256x192 mode with straight runs of pixels. A run goes
+ * from its start pixel in the direction dir. It ends at the first pixel
+ * that is not background, or at the edge of the screen. The next run starts
+ * one row up for runs to the left and right, and one column to the right
+ * for runs up and down. The fill ends when that start pixel is off the
+ * screen or is not background. When the first start pixel is not
+ * background, the first run is empty and the fill goes on to the next.
+ * x: 0-255, y: 0-191. Values outside these are not handled.
+ * dir: SP_L2_RUN_LEFT, SP_L2_RUN_RIGHT, SP_L2_RUN_UP or SP_L2_RUN_DOWN.
+ * colour: must not be the same as background.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
+ */
+void sp_l2_256_fill_runs(uint8_t x, uint8_t y, uint8_t dir, uint8_t colour, uint8_t background) __preserves_regs(iyl,iyh) __z88dk_callee;
+
+/*
+ * sp_l2_256_blit8_1bit
+ * Draws an 8x8 block of 1-bit pixels in one colour in 256x192 mode. Bits
+ * that are 0 are not drawn. The block is not checked or clipped: the caller
+ * keeps it on the screen.
+ * x: 0-248, y: 0-184 (top left corner). Values outside these are not
+ *   handled.
+ * src: 8 bytes, one for each row, the leftmost pixel in bit 7.
+ * MMU: none with the port method; with the MMU method, SP_L2_MMU_SLOT, restored.
+ * Calls: none (z88dk's z80_get_int_state and z80_set_int_state, not
+ * with SP_L2_IRQ_ON).
+ */
+void sp_l2_256_blit8_1bit(uint8_t x, uint8_t y, const uint8_t *src, uint8_t colour) __preserves_regs(iyl,iyh) __z88dk_callee;
 
 /*
  * sp_l2_256_blit16_masked

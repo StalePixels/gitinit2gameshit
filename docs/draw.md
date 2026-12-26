@@ -1,6 +1,6 @@
 # draw
 
-Functions that draw lines, ellipses, rectangle outlines and brush stamps through a plot function that the caller gives.
+Functions that draw lines, arcs, ellipses, rectangle outlines and brush stamps through a plot function that the caller gives.
 
 Include the header with `-I` pointing at this repo's `src/` folder:
 
@@ -33,8 +33,8 @@ Keep every coordinate in -16384..16383. This also applies to a coordinate plus o
 
 ## Rules for the caller
 
-- Each pixel of a line or rectangle is plotted once, so a plot function that inverts pixels gives a clean result there. `sp_draw_ellipse` plots some pixels more than once; see its section.
-- No function changes an MMU slot or calls another library function. The plot function is called from wherever these functions are linked, so it must be in the same bank or in main memory.
+- Each pixel of a line or rectangle is plotted once, so a plot function that inverts pixels gives a clean result there. `sp_draw_ellipse` and `sp_draw_arc8` plot some pixels more than once; see their sections.
+- No function changes an MMU slot. `sp_draw_arc8` calls `sp_draw_line8`, so that function must be in the same bank or in main memory. The other functions call no library function. The plot function is called from wherever these functions are linked, so it must be in the same bank or in main memory.
 
 ## The 8-bit functions
 
@@ -42,7 +42,7 @@ Keep every coordinate in -16384..16383. This also applies to a coordinate plus o
 typedef void (*sp_draw_plot8_t)(uint8_t x, uint8_t y);
 ```
 
-`sp_draw_line8` and `sp_draw_rect8` are for screens up to 256 pixels wide and 256 high: Layer 2 256x192 and the ULA screen. Their coordinates and sizes are `uint8_t`, and their plot function takes no colour, so it draws in its own colour. A program that knows its screen calls these, and its own plot function gets each pixel with no conversion between types.
+`sp_draw_line8`, `sp_draw_arc8` and `sp_draw_rect8` are for screens up to 256 pixels wide and 256 high: Layer 2 256x192 and the ULA screen. Their coordinates and sizes are `uint8_t`, and their plot function takes no colour, so it draws in its own colour. A program that knows its screen calls these, and its own plot function gets each pixel with no conversion between types.
 
 They check nothing and do not clip. The caller keeps every position on the screen, so the plot function does not have to check positions. A coordinate past 255 wraps to 0.
 
@@ -144,6 +144,32 @@ Draws the same pixels as `sp_draw_line`, in the same order, with 8-bit coordinat
 **Calls** none. It calls only `plot`.
 
 **Since** `0.1.0`
+
+## sp_draw_arc8
+
+```c
+void sp_draw_arc8(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1, int16_t angle, sp_draw_plot8_t plot);
+```
+
+Draws a part of a circle from (`x0`, `y0`) to (`x1`, `y1`), including both ends. The two ends and the angle give the circle, so the caller needs no centre and no radius.
+
+The function cuts the arc into 1 to 64 pieces and draws each piece with `sp_draw_line8`. It cuts a piece in half until the middle of the piece is less than half a pixel from its chord on both axes. The pixel where two pieces meet is plotted twice, so a `plot` function that inverts pixels is not suited to this function.
+
+The function checks no argument. The caller keeps the whole arc on the screen, not only its ends: an arc of half a circle goes half the distance between its ends away from the line between them.
+
+**Arguments**
+- `x0`, `y0`: the start, plotted first.
+- `x1`, `y1`: the end, plotted last.
+- `angle`: the turn from the start to the end, in 1/1024 of a circle, -768 to 768. 256 is a quarter of a circle. A positive angle turns anticlockwise on the screen, a negative angle clockwise. 0 draws a straight line.
+- `plot`: the plot function.
+
+**Returns** nothing.
+
+**Changes** nothing.
+
+**Calls** `sp_draw_line8`. It also calls `plot`.
+
+**Since** `0.3.1`
 
 ## sp_draw_rect8
 

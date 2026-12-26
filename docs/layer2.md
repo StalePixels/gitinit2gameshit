@@ -87,6 +87,7 @@ With the port method:
 - While Layer 2 is mapped, CPU and DMA writes to 0x0000-0x3FFF go to Layer 2. In the functions that map reads, reads from 0x0000-0x3FFF also come from Layer 2, and this includes instruction fetches. This is true whether MMU slots 0 and 1 hold ROM or RAM. So the stack, every buffer passed to these functions, the static data of the `dma` folder (the clear functions use it) and the static data of `sp_l2_320_rect_fill_dma` (the DMA reads the colour from it) must not be in 0x0000-0x3FFF.
 - These functions map reads, so they must not be linked in 0x0000-0x3FFF:
   - `sp_l2_256_pixel_get`, `sp_l2_320_pixel_get` and `sp_l2_640_pixel_get`;
+  - `sp_l2_256_fill_runs`;
   - `sp_l2_640_pixel_put`, `sp_l2_640_pixel_put_clip`, `sp_l2_640_rect_fill` (with z88dk's `memset`, which it calls while Layer 2 is mapped) and `sp_l2_640_blit16_masked`;
   - `sp_l2_zx7_load`, `sp_l2_zx7_load_page` and their per-mode versions (`sp_l2_256_zx7_load`, `sp_l2_320_zx7_load`, `sp_l2_640_zx7_load`, `sp_l2_256_zx7_load_page`, `sp_l2_320_zx7_load_page` and `sp_l2_640_zx7_load_page`), together with z88dk's `dzx7_standard`.
 - No interrupt handler may change port 0x123B.
@@ -114,6 +115,8 @@ Mode values: `SP_L2_MODE_256` (0x00), `SP_L2_MODE_320` (0x10), `SP_L2_MODE_640` 
 Flip values for `sp_l2_320_blit16_masked_flip`: `SP_L2_FLIP_X` (0x01) and `SP_L2_FLIP_Y` (0x02).
 
 Port bits that z88dk has no name for: `SP_L2_PORT_READ_ENABLE` (0x04), `SP_L2_PORT_OFFSET_SELECT` (0x10).
+
+Run directions for `sp_l2_256_fill_runs`: `SP_L2_RUN_LEFT` (0), `SP_L2_RUN_RIGHT` (1), `SP_L2_RUN_UP` (2) and `SP_L2_RUN_DOWN` (3).
 
 `SP_L2_MMU_SLOT`: the MMU slot used by the MMU method, default 2: 2-5 in a dot command, 2-7 in a NEX with `SP_L2_IRQ_ON`. It is defined only when `dotn` or `SP_L2_IRQ_ON` is defined.
 
@@ -475,6 +478,74 @@ When the caller breaks these ranges:
 **Calls** none.
 
 **Since** `0.1.0`
+
+## sp_l2_256_fill_runs
+
+```c
+void sp_l2_256_fill_runs(uint8_t x, uint8_t y, uint8_t dir, uint8_t colour, uint8_t background) __preserves_regs(iyl,iyh) __z88dk_callee;
+```
+
+Fills an area in 256x192 mode with straight runs of pixels. It is not a flood fill: it fills only what the runs reach, and an area with a hidden corner needs more than one call.
+
+A run starts at (`x`, `y`) and goes in the direction `dir`. It ends at the first pixel that is not `background`, or after the pixel at the edge of the screen. Then the next run starts:
+
+| `dir` | Runs go | The next run starts at |
+|---|---|---|
+| `SP_L2_RUN_LEFT` (0) | left | the same `x`, one row up |
+| `SP_L2_RUN_RIGHT` (1) | right | the same `x`, one row up |
+| `SP_L2_RUN_UP` (2) | up | the same `y`, one column to the right |
+| `SP_L2_RUN_DOWN` (3) | down | the same `y`, one column to the right |
+
+The fill ends when the start pixel of the next run is off the screen or is not `background`. When the first start pixel (`x`, `y`) is not `background`, the first run is empty, and the fill goes on to the next run in the same way.
+
+**Arguments**
+- `x`: 0-255.
+- `y`: 0-191.
+- `dir`: one of the four `SP_L2_RUN_` values.
+- `colour`: palette index of the filled pixels, 0-255. Not the same as `background`.
+- `background`: palette index of the pixels to fill, 0-255.
+
+The caller keeps every argument in the range given here. The function does not check its arguments.
+
+**Returns** nothing.
+
+**Changes** nothing. With the port method, port 0x123B and the interrupt state are restored, and the 16K bank offset is left at 0. With the MMU method, MMU slot `SP_L2_MMU_SLOT` and the interrupt state are restored.
+
+**Keeps** IX and IY. A, BC, DE, HL, the flags and AF' can change.
+
+It maps Layer 2 for reads, so with the port method it must not be linked in 0x0000-0x3FFF. The function is assembly. `sp_l2_256_fill_runs.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.3.1`
+
+## sp_l2_256_blit8_1bit
+
+```c
+void sp_l2_256_blit8_1bit(uint8_t x, uint8_t y, const uint8_t *src, uint8_t colour) __preserves_regs(iyl,iyh) __z88dk_callee;
+```
+
+Draws an 8x8 block of 1-bit pixels in one colour in 256x192 mode, for example a character of a font. Bits that are 1 are drawn in `colour`. Bits that are 0 are not drawn. A larger 1-bit picture is a call for each 8x8 block. The block is not checked or clipped: the caller keeps all of it on the screen.
+
+**Arguments**
+- `x`: left edge, 0-248.
+- `y`: top edge, 0-184.
+- `src`: 8 bytes, one for each row from the top. Bit 7 is the leftmost pixel. It must not be in 0x0000-0x3FFF with the port method, or in slot `SP_L2_MMU_SLOT` with the MMU method.
+- `colour`: palette index, 0-255.
+
+The caller keeps every argument in the range given here. The function does not check or clip its arguments, and values outside these ranges are not handled: they can write to memory outside Layer 2.
+
+**Returns** nothing.
+
+**Changes** nothing. With the port method, port 0x123B and the interrupt state are restored, and the 16K bank offset is left at 0. With the MMU method, MMU slot `SP_L2_MMU_SLOT` and the interrupt state are restored.
+
+**Keeps** IX and IY. A, BC, DE, HL, the flags and AF' can change.
+
+The function is assembly. `sp_l2_256_blit8_1bit.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.3.1`
 
 ## sp_l2_256_blit16_masked
 

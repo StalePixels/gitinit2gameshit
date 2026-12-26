@@ -1,5 +1,5 @@
 /*
- * draw.h - lines, ellipses, rectangle outlines and brush stamps drawn
+ * draw.h - lines, arcs, ellipses, rectangle outlines and brush stamps drawn
  * through a plot callback.
  *
  * The functions only compute pixel positions; every pixel is drawn by
@@ -19,15 +19,16 @@
  * function skips those positions.
  *
  * Each pixel of a line or rectangle is plotted once, so a plot function
- * that inverts pixels gives a clean result there. sp_draw_ellipse plots
- * some pixels more than once, and sp_draw_brush plots a position as often
- * as the brush lists it.
+ * that inverts pixels gives a clean result there. sp_draw_ellipse and
+ * sp_draw_arc8 plot some pixels more than once, and sp_draw_brush plots a
+ * position as often as the brush lists it.
  *
  * Coordinates are int16_t. Keep every coordinate, and every coordinate
  * plus or minus a size or radius, in -16384..16383. Sums are int16_t and
  * wrap around outside that type, so pixels are plotted in the wrong place.
  *
- * No function here changes an MMU slot or calls another library function.
+ * No function here changes an MMU slot. sp_draw_arc8 calls sp_draw_line8;
+ * no other function here calls a library function.
  * The plot function is called from wherever these functions are linked, so
  * it must be callable from there (in the same bank or in main memory).
  *
@@ -105,6 +106,18 @@ typedef void (*sp_draw_plot8_t)(uint8_t x, uint8_t y);
  * MMU: none. Calls: none (only plot).
  */
 void sp_draw_line8(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1, sp_draw_plot8_t plot);
+
+/*
+ * sp_draw_arc8
+ * Draws a part of a circle from (x0, y0) to (x1, y1), both ends included,
+ * as a chain of 1 to 64 lines with sp_draw_line8. angle is the turn from
+ * the start to the end in 1/1024 of a circle, -768 to 768: positive turns
+ * anticlockwise on the screen, negative clockwise. 0 draws a line. The
+ * pixels where two lines meet are plotted twice.
+ * Checks nothing: the whole arc must be on the screen.
+ * MMU: none. Calls: sp_draw_line8, and plot.
+ */
+void sp_draw_arc8(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1, int16_t angle, sp_draw_plot8_t plot);
 
 /*
  * sp_draw_rect8

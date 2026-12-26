@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 - WIP
+
+- `sp_l2_256_fill_runs`: fills an area in 256x192 mode with straight runs of pixels, in one of four directions, up to the first pixel that is not background ([docs/layer2.md](docs/layer2.md#sp_l2_256_fill_runs)).
+- `sp_l2_256_blit8_1bit`: draws an 8x8 block of 1-bit pixels in one colour in 256x192 mode ([docs/layer2.md](docs/layer2.md#sp_l2_256_blit8_1bit)).
+- `sp_draw_arc8`: draws a part of a circle between two points through a plot function, on screens up to 256 pixels wide ([docs/draw.md](docs/draw.md#sp_draw_arc8)).
+
 ## 0.3.0 - 20261224
 
 - New folder `tracker`: a music player for the three AY chips, for core 3.01. It plays tunes on one, two or three chips from the frame interrupt, at the same speed at 50 and 60 Hz, and fades from one to the next. The program's effects function puts its registers over the tune's before the chips are written. It does not play `.pt3` files ([docs/tracker.md](docs/tracker.md)).
