@@ -96,6 +96,42 @@ class UpgradeTests(unittest.TestCase):
         self.assertNotIn("src/main.c:2:", text)
         self.assertNotIn("src/main.c:4:", text)
 
+    # -- the 0.4.0 step -------------------------------------------------------
+
+    def upgrade_agents_md(self, agents, start, build_type="nex"):
+        self.make(build_type, makefile=sp.makefile_text("keys", build_type, start))
+        self.write("AGENTS.md", agents)
+        status, text = self.run_tool("--yes", target="0.4.0")
+        self.assertEqual(status, 0, text)
+        self.assertEqual(self.read("Makefile"), sp.makefile_text("keys", build_type, "0.4.0"))
+        return self.read("AGENTS.md")
+
+    def test_0_4_0_adds_the_command_to_agents_md(self):
+        for build_type in ("nex", "dotn"):
+            before = "# keys\n\n" + sp.AGENTS_COMMANDS_0_3_0
+            self.assertEqual(self.upgrade_agents_md(before + "\nMine.\n", "0.3.0", build_type),
+                             before + sp.AGENTS_COMMANDS_0_4_0 + "\nMine.\n")
+
+    def test_0_4_0_follows_the_0_3_0_step(self):
+        check = "- `sp.py check` compiles every framework file.\n"
+        self.assertEqual(self.upgrade_agents_md(check + "\nMine.\n", "0.2.0"),
+                         check + sp.AGENTS_COMMANDS_0_3_0 + sp.AGENTS_COMMANDS_0_4_0 + "\nMine.\n")
+
+    def test_0_4_0_leaves_an_edited_agents_md(self):
+        for text in ("# keys\nMy own file.\n",
+                     sp.AGENTS_COMMANDS_0_3_0 + "- `sp.py say` is good.\n"):
+            self.assertEqual(self.upgrade_agents_md(text, "0.3.0"), text)
+
+    def test_0_4_0_writes_the_agents_md_of_a_new_project(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sp.main(["-C", self.tmp.name, "new", "keys", "--empty", "--lib-path", FRAMEWORK]), 0)
+        with open(os.path.join(self.tmp.name, "keys", "AGENTS.md")) as f:
+            new = f.read()
+        self.assertIn(sp.AGENTS_COMMANDS_0_4_0, new)
+        self.assertEqual(self.upgrade_agents_md(new.replace(sp.AGENTS_COMMANDS_0_4_0, ""), "0.3.0"), new)
+
     # -- the Makefile ---------------------------------------------------------
 
     def test_unedited_makefile_becomes_the_new_template(self):

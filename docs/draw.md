@@ -169,7 +169,7 @@ The function checks no argument. The caller keeps the whole arc on the screen, n
 
 **Calls** `sp_draw_line8`. It also calls `plot`.
 
-**Since** `0.3.1`
+**Since** `0.4.0`
 
 ## sp_draw_rect8
 

@@ -37,6 +37,8 @@ the framework at `../..` (the `sp_` functions).
   a build. With a bank or page name, or `main`, it lists what is in it.
 - `sp.py trk compile SONG.spm --out FILE` compiles a song for the music player,
   the framework's `tracker` folder (`docs/tracker.md`).
+- `sp.py say "TEXT"` changes English into the symbols that the framework's
+  `speech` folder speaks (`docs/speech.md`).
 
 Your own `.c` files go in the `.lst` of the bank, or of main memory, where they
 belong. Code in a bank runs at 0xC000; call it from main memory with `sp_far16`

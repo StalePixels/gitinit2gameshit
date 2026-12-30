@@ -517,7 +517,7 @@ It maps Layer 2 for reads, so with the port method it must not be linked in 0x00
 
 **Calls** none.
 
-**Since** `0.3.1`
+**Since** `0.4.0`
 
 ## sp_l2_256_blit8_1bit
 
@@ -545,7 +545,7 @@ The function is assembly. `sp_l2_256_blit8_1bit.c` also holds it in C, commented
 
 **Calls** none.
 
-**Since** `0.3.1`
+**Since** `0.4.0`
 
 ## sp_l2_256_blit16_masked
 

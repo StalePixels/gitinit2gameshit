@@ -201,6 +201,10 @@ Layer 2 is shown above the ULA screen, so the picture covers the NextZXOS screen
 
 The `tracker` folder plays songs on the three AY chips from the frame interrupt, with the program's own sound effects over them. A song is a text file, `.spm`, and `sp.py trk compile` turns it into the data that the player reads. [tracker.md](tracker.md#adding-it-to-a-program) has the steps, and [examples/songs](../examples/songs/README.md) has songs to start from.
 
+## Speech
+
+The `speech` folder speaks a text while the program runs. The text is written in symbols for sounds, and `sp.py say "Nice shot"` changes English into them. `sp_say_start` takes the symbols, and `sp_say_make` makes the samples, which the program sends to a DAC. [speech.md](speech.md) has the symbols, the bank for the code and the four pages for the tables.
+
 ## Checks in the library
 
 Each function checks only what its doc says it checks. Most functions that take a slot, page, pattern, palette range or similar number check it and return an error code without a change when it is out of range. A function that accepts positions off the screen says so in its doc, and skips the part off the screen; the others do not check positions, and the caller keeps them in range. The Layer 2 functions for one mode (`sp_l2_256_*`, `sp_l2_320_*`, `sp_l2_640_*`) check no argument; where a caller needs clipping, there is also a `_clip` form, such as `sp_l2_256_pixel_put_clip`. No function checks a pointer or the size of the buffer it points to. Each module doc with such rules has a "Checks and the caller" part, or for `layer2` the "Coordinates and sizes" part.

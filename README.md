@@ -93,8 +93,6 @@ The version is in `VERSION` and follows `MAJOR.MINOR.PATCH`:
 - A new folder increases MINOR.
 - New functions in an existing folder increase PATCH.
 
-0.3.1 and 0.4.0 are WIP: `main` has their changes before the release.
-
 Each function's doc gives the version that added it (`Since`). `CHANGELOG.md` lists the changes in each version.
 
 ## Licence

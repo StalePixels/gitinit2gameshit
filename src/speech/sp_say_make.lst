@@ -1,2 +1,4 @@
 sp_say_make.c
 @sp_say_state.lst
+../mem/sp_mmu_slot_get.c
+../mem/sp_mmu_slot_map.c

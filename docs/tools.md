@@ -544,12 +544,15 @@ OVER = Game over, player one
 
 A name is `SAY_` and the text in capitals, or the name that you put before `=`. That name has only capitals, digits and `_`.
 
-A rule in the `Makefile` keeps the header up to date:
+These lines at the end of the `Makefile` keep the header up to date. Here, the code that includes it is in the bank `voice`. For code in main memory, write `main.o` in place of `bank_voice.o`:
 
 ```make
-build/gen/phrases.h: phrases.txt words.txt
-	mkdir -p $(@D)
-	lib/gitinit2gameshit/tools/sp.py say --file phrases.txt --words words.txt --out $@
+$(BUILD_DIR)/gen/phrases.h: phrases.txt words.txt
+	$(Q)mkdir -p $(@D)
+	$(Q)python3 $(SP_LIB)/tools/sp.py say --file phrases.txt --words words.txt --out $@
+
+$(TMP_DIR)/bank_voice.o: $(BUILD_DIR)/gen/phrases.h
+CFLAGS += -I$(CURDIR)/$(BUILD_DIR)/gen
 ```
 
 #### Warnings and errors
@@ -686,6 +689,10 @@ A step searches the project's own text files. It leaves out every `build/` folde
 
 - `AGENTS.md`: the lines about `sp.py size` and `sp.py trk`, after the line about `sp.py check`. The step leaves the file as it is when that line is not there, or when the file names one of the two commands.
 - The report of addresses that the project casts to a pointer, such as `(uint8_t *)0x4000`. A program for the Next needs no change. [`SP_PTR`](mem.md#fixed-addresses) gives the same code, and an experimental [desktop build](desktop.md) needs it.
+
+0.4.0: no change to the build.
+
+- `AGENTS.md`: the lines about `sp.py say`, after the lines about `sp.py size` and `sp.py trk`. The step leaves the file as it is when those lines are not there, or were changed, or when the file names `sp.py say`.
 
 ### Errors
 

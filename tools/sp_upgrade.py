@@ -893,5 +893,15 @@ def step_0_3_0(up):
             "experimental desktop build needs it.", globs=("*.c", "*.h"))
 
 
+@step("0.4.0", "sp.py say in AGENTS.md")
+def step_0_4_0(up):
+    # The lines that sp.py new or the 0.3.0 step wrote last in the list of commands.
+    before = sp.AGENTS_COMMANDS_0_3_0
+    if os.path.isfile(os.path.join(up.root, "AGENTS.md")):
+        text = up.read("AGENTS.md")
+        if before in text and "sp.py say" not in text:
+            up.propose("AGENTS.md", text.replace(before, before + sp.AGENTS_COMMANDS_0_4_0, 1))
+
+
 if __name__ == "__main__":
     sys.exit(main())

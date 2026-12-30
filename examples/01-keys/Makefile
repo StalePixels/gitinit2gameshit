@@ -1,6 +1,6 @@
 # Makefile for keys. This file is yours to edit; sp.py never changes it.
 # sp.py keeps banks.mk: the framework's path and the banks with their build rules.
-# gitinit2gameshit 0.3.0: the framework version of this project (tools/sp_upgrade.py).
+# gitinit2gameshit 0.4.0: the framework version of this project (tools/sp_upgrade.py).
 
 NAME := keys
 BUILD_DIR := build

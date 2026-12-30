@@ -858,6 +858,11 @@ AGENTS_COMMANDS_0_3_0 = """- `sp.py size` lists the bytes that each bank and pag
   the framework's `tracker` folder (`docs/tracker.md`).
 """
 
+# The same for the command of 0.4.0.
+AGENTS_COMMANDS_0_4_0 = """- `sp.py say "TEXT"` changes English into the symbols that the framework's
+  `speech` folder speaks (`docs/speech.md`).
+"""
+
 AGENTS_MD = """# {name}
 
 A {kind} for the ZX Spectrum Next, written in C for z88dk with zsdcc. It uses
@@ -986,7 +991,8 @@ def cmd_new(args, out):
     files = {
         "Makefile": makefile_text(name, build_type),
         "zpragma.inc": ZPRAGMA_NEX if build_type == "nex" else ZPRAGMA_DOTN,
-        "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output, commands=AGENTS_COMMANDS_0_3_0,
+        "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output,
+                                      commands=AGENTS_COMMANDS_0_3_0 + AGENTS_COMMANDS_0_4_0,
                                       kind="NEX program" if build_type == "nex" else "dot command"),
         os.path.join("src", "main.c"): (MAIN_C_EMPTY_NEX if build_type == "nex" else MAIN_C_EMPTY_DOTN).format(name=name)
         if args.empty else MAIN_C.format(

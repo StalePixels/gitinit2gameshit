@@ -1,17 +1,16 @@
 # Changelog
 
-## 0.4.0 - WIP
+## 0.4.0 - 20261230
 
 - New folder `speech`: a voice that makes speech while the program runs, from a text with the symbols of the Currah µSpeech. `sp_say_start` takes a text, and `sp_say_make` makes the next samples, which the program sends to a DAC. It has no recordings. Its tables take 30720 bytes in four pages, and it needs about a quarter of the CPU at 28 MHz while it speaks ([docs/speech.md](docs/speech.md)).
 - `tools/sp_say.py`: the voice of the `speech` folder as numbers, and the program that makes the folder's tables from them ([docs/tools.md](docs/tools.md#sp_saypy)).
 - `sp.py say`: changes English text into the symbols of the `speech` folder, with British sounds, for one phrase or for a file of them, and can write a C header. It has a dictionary, guesses other words and says which ones, and takes your own sounds for a word ([docs/tools.md](docs/tools.md#sppy-say)).
 - `tools/sp_say_words.py`: makes the dictionary and the letter-to-sound rules of `sp.py say` from the CMU Pronouncing Dictionary ([docs/tools.md](docs/tools.md#sp_say_wordspy)).
-
-## 0.3.1 - WIP
-
 - `sp_l2_256_fill_runs`: fills an area in 256x192 mode with straight runs of pixels, in one of four directions, up to the first pixel that is not background ([docs/layer2.md](docs/layer2.md#sp_l2_256_fill_runs)).
 - `sp_l2_256_blit8_1bit`: draws an 8x8 block of 1-bit pixels in one colour in 256x192 mode ([docs/layer2.md](docs/layer2.md#sp_l2_256_blit8_1bit)).
 - `sp_draw_arc8`: draws a part of a circle between two points through a plot function, on screens up to 256 pixels wide ([docs/draw.md](docs/draw.md#sp_draw_arc8)).
+- `sp_upgrade.py` has a 0.4.0 step: it adds `sp.py say` to a project's `AGENTS.md`. No project has to change for this version ([docs/tools.md](docs/tools.md#the-steps)).
+- The examples are at the framework's version. Their programs are the same.
 
 ## 0.3.0 - 20261224
 

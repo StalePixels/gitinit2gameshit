@@ -75,7 +75,7 @@ sp.py say --file phrases.txt --words words.txt --out build/gen/phrases.h
 sp_say_start(SAY_NICE_SHOT, sizeof(SAY_NICE_SHOT) - 1);
 ```
 
-The tool warns when a phrase is too long for `sp_say_start`.
+The tool warns when a phrase is too long for `sp_say_start`. [tools.md](tools.md#the-header) has the lines for the `Makefile` that make the header and let the compiler find it.
 
 ## How it works
 
@@ -92,7 +92,17 @@ The voice itself is in `tools/sp_say.py`: the formants, the lengths and the leve
 | `sp_say_waves.bin` | 16384 | two 8K pages |
 | `sp_say_noises.bin` | 14336 | the next two |
 
-In a 16K bank, tell the linker its address in the project's `zpragma.inc`, here for bank 23. Without it, z80asm warns `integer range` for the arrays:
+Make a 16K bank for the code, here bank 23, and add the functions to it:
+
+```sh
+sp.py bank add voice 23
+sp.py lib add sp_say_start voice
+sp.py lib add sp_say_make voice
+```
+
+Your own code that calls them, and that sets `sp_say_page`, goes in the same bank. Main memory calls it with `sp_far16` ([mem.md](mem.md)).
+
+Tell the linker the bank's address in the project's `zpragma.inc`. Without it, z80asm warns `integer range` for the arrays:
 
 ```c
 #pragma output CRT_ORG_BANK_23 = 0xC000
@@ -125,9 +135,12 @@ The samples are signed, and none is above `SP_SAY_PEAK`. A DAC takes unsigned on
 
 One way is the copper: it writes a sample to NextReg 0x2D at each line, and the frame interrupt puts the next frame's samples in its list. The zxnDMA stays free. A program that has other sounds adds them to the voice there: with silence at 128 and the voice at `SP_SAY_PEAK`, 47 levels are left above it. Another way is to make the whole text in pages of its own, and play it with the `sound` folder ([sound.md](sound.md)).
 
-This makes the first tenth of a second of a text in main memory:
+This makes the first tenth of a second of a text. The buffer is in main memory or in the bank of the code:
 
 ```c
+#include "mem/mem.h"
+#include "speech/speech.h"
+
 int8_t samples[1563];
 
 sp_say_page = SP_BANK16(36);

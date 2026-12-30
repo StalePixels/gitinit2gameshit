@@ -1,0 +1,2 @@
+# git diff takes a data file with no zero byte for text.
+*.bin binary
