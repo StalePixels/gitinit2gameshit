@@ -66,6 +66,7 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | `src/vidplayer` | [docs/vidplayer.md](docs/vidplayer.md) |
 | `src/cache` | [docs/cache.md](docs/cache.md) |
 | `src/sound` | [docs/sound.md](docs/sound.md) |
+| `src/speech` | [docs/speech.md](docs/speech.md) |
 | `src/tracker` | [docs/tracker.md](docs/tracker.md) |
 | `src/zxn` | [docs/zxn.md](docs/zxn.md) |
 | `desktop` (experimental) | [docs/desktop.md](docs/desktop.md) |
@@ -74,6 +75,8 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | `tools` (data files) | [docs/tools.md](docs/tools.md#sp_dfpy) |
 | `tools` (samples) | [docs/tools.md](docs/tools.md#sppy-snd) |
 | `tools` (songs) | [docs/tools.md](docs/tools.md#sppy-trk) |
+| `tools` (the voice) | [docs/tools.md](docs/tools.md#sp_saypy) |
+| `tools` (English to speech symbols) | [docs/tools.md](docs/tools.md#sppy-say) |
 | `examples/songs` | [examples/songs/README.md](examples/songs/README.md) |
 
 [docs/tutorials/README.md](docs/tutorials/README.md) lists the tutorials, which walk through the programs in `examples/` from simple to complex.
@@ -90,10 +93,10 @@ The version is in `VERSION` and follows `MAJOR.MINOR.PATCH`:
 - A new folder increases MINOR.
 - New functions in an existing folder increase PATCH.
 
-0.3.1 is WIP: `main` has its changes before the release.
+0.3.1 and 0.4.0 are WIP: `main` has their changes before the release.
 
 Each function's doc gives the version that added it (`Since`). `CHANGELOG.md` lists the changes in each version.
 
 ## Licence
 
-MIT: see `LICENSE`. A program built with the framework contains framework code, so it carries the MIT notice, for example in its README or credits. `src/vidplayer` is aralbrec's PLAYVID, MIT through the Next License; `src/vidplayer/CREDITS.md` gives its terms.
+MIT: see `LICENSE`. A program built with the framework contains framework code, so it carries the MIT notice, for example in its README or credits. `src/vidplayer` is aralbrec's PLAYVID, MIT through the Next License; `src/vidplayer/CREDITS.md` gives its terms. `tools/sp_say_words.txt` and `tools/sp_say_rules.txt` are made from the CMU Pronouncing Dictionary, and the notice at the top of each gives its terms.

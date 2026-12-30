@@ -29,7 +29,7 @@ Use it to work on a program with the computer's own debugger and checks. It does
 | Input | Keyboard, Kempston mouse, and two joypads as Kempston or MD pads |
 | Files | `esx_f_open`, `_close`, `_read`, `_write`, `_seek`, `_fgetpos`, `_sync`, `_fstat`, `_stat`, `_unlink`, `_mkdir` |
 
-The build stops with the names of the library functions that it does not have. These are the page allocation functions and `sp_page_total`, the other `file` functions, and the `cache`, `copper`, `esp`, `sound`, `uart` and `vidplayer` folders.
+The build stops with the names of the library functions that it does not have. These are the page allocation functions and `sp_page_total`, the other `file` functions, and the `cache`, `copper`, `esp`, `sound`, `speech`, `uart` and `vidplayer` folders.
 
 The model has no LoRes, no Timex screen modes, no beeper and no DACs. It draws each frame once, from the registers as they are at line 192, so it does not show a change that a program makes in the middle of a frame. Set `SP_DESKTOP_TRACE=1` when you run the program to see each register and port that it uses and the model does not have.
 

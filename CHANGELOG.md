@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 - WIP
+
+- New folder `speech`: a voice that makes speech while the program runs, from a text with the symbols of the Currah µSpeech. `sp_say_start` takes a text, and `sp_say_make` makes the next samples, which the program sends to a DAC. It has no recordings. Its tables take 30720 bytes in four pages, and it needs about a quarter of the CPU at 28 MHz while it speaks ([docs/speech.md](docs/speech.md)).
+- `tools/sp_say.py`: the voice of the `speech` folder as numbers, and the program that makes the folder's tables from them ([docs/tools.md](docs/tools.md#sp_saypy)).
+- `sp.py say`: changes English text into the symbols of the `speech` folder, with British sounds, for one phrase or for a file of them, and can write a C header. It has a dictionary, guesses other words and says which ones, and takes your own sounds for a word ([docs/tools.md](docs/tools.md#sppy-say)).
+- `tools/sp_say_words.py`: makes the dictionary and the letter-to-sound rules of `sp.py say` from the CMU Pronouncing Dictionary ([docs/tools.md](docs/tools.md#sp_say_wordspy)).
+
 ## 0.3.1 - WIP
 
 - `sp_l2_256_fill_runs`: fills an area in 256x192 mode with straight runs of pixels, in one of four directions, up to the first pixel that is not background ([docs/layer2.md](docs/layer2.md#sp_l2_256_fill_runs)).

@@ -1,6 +1,6 @@
 # tools
 
-`tools/sp.py` is the framework's command line tool. It makes new projects, adds banks to them, and adds library functions to their file lists. It also runs the framework's `make check`, the graphics conversion commands of `tools/sp_gfx.py`, the sample conversion commands of `tools/sp_snd.py`, and the song compiler of `tools/sp_trk.py`.
+`tools/sp.py` is the framework's command line tool. It makes new projects, adds banks to them, and adds library functions to their file lists. It also runs the framework's `make check`, the graphics conversion commands of `tools/sp_gfx.py`, the sample conversion commands of `tools/sp_snd.py`, the song compiler of `tools/sp_trk.py`, and the text converter of `tools/sp_say_text.py`.
 
 The framework is the git repository `gitinit2gameshit` (Git Init to Games Hit). In this page, `path/to/gitinit2gameshit` means your checkout of it, whatever its folder is called.
 
@@ -483,6 +483,97 @@ tune 2: level, 2 chips
 
 An error prints `sp.py trk: error: ...`, with the song and the line where it has one, and exits with status 1. Nothing is written then. A usage error, such as no `--out`, exits with status 2.
 
+### sp.py say
+
+```
+sp.py say TEXT ... [--words FILE] [--out FILE]
+sp.py say --file FILE [--words FILE] [--out FILE]
+```
+
+Changes English text into the symbols that the `speech` folder speaks ([speech.md](speech.md#the-text)), with British sounds. `sp.py say` passes everything after `say` unchanged to `tools/sp_say_text.py`, and exits with the exit status that it returns. `python3 tools/sp_say_text.py ...` runs the same command on its own.
+
+```
+$ sp.py say "Nice shot! Welcome to moonbase 7."
+n(ii)s (sh)ot.welk(er)m t(ou) m(ouu)nb(ay)s sev(er)n
+sp.py say: guessed: moonbase m(ouu)nb(ay)s
+```
+
+- `TEXT` is one phrase. Several of them are joined with spaces.
+- `--file` reads a phrase from each line of a UTF-8 text file. Empty lines and lines that start with `#` are left out.
+- `--words` gives the sounds of your own words: on each line a word, a space and its symbols. Lines that start with `#` are comments. These words come before the tool's own, and regular endings work on them: `zorg z(or)g` also gives "zorgs" and "zorg's".
+- `--out` writes a file in place of printing the symbols. When its name ends in `.h`, it is a C header with a `#define` for each phrase. With any other name, it is one line of symbols for each phrase.
+
+Symbols can go directly in the text, in braces: `"Hello {z(OR)gon}"`. This is also the way to raise the pitch of a sound with a capital. The tool never writes a capital itself, and a capital in the text changes nothing.
+
+#### Guessed words
+
+The tool has a dictionary, and adds the regular endings of verbs and nouns to its words. A word that it does not find is a guess: it tries a known word with another ending, then two known words together, and then letter-to-sound rules. A word with no vowel is spelled, as in "NPC".
+
+It prints each guessed word on the error output, with its symbols. When a guess is wrong, copy the line after `guessed:` into your `--words` file and correct it there.
+
+A word with two pronunciations has only one in the dictionary, and the tool does not say so. "Read" is as in "I read every day", "lives" as in "three lives", and "wind" as in "strong wind". Put the other one in braces.
+
+#### Numbers and marks
+
+| In the text | What it says |
+|---|---|
+| `105`, `1,250`, `3.5`, `21st`, `-5` | the number in words, up to twelve digits. A number that starts with 0, or is longer, is said digit by digit |
+| `%` `&` `+` `=` `@` | percent, and, plus, equals, at |
+| space | the pause of 45 ms |
+| `-` inside a word | the pause of 15 ms |
+| `,` `;` `:` `(` `)`, and a dash with spaces | the pause of 200 ms |
+| `.` `!` `?` | the pause of 400 ms |
+
+A pause at the start or the end of a phrase is left out, and of several together only the longest stays. An accent on a letter is ignored. Other characters are left out with a warning.
+
+#### The header
+
+With a phrase file `phrases.txt`:
+
+```
+Nice shot!
+OVER = Game over, player one
+```
+
+`sp.py say --file phrases.txt --out phrases.h` writes these lines, inside an include guard:
+
+```c
+#define SAY_NICE_SHOT "n(ii)s (sh)ot"
+#define OVER "g(ay)m (oo)v(er),pl(ay)(er) wun"
+```
+
+A name is `SAY_` and the text in capitals, or the name that you put before `=`. That name has only capitals, digits and `_`.
+
+A rule in the `Makefile` keeps the header up to date:
+
+```make
+build/gen/phrases.h: phrases.txt words.txt
+	mkdir -p $(@D)
+	lib/gitinit2gameshit/tools/sp.py say --file phrases.txt --words words.txt --out $@
+```
+
+#### Warnings and errors
+
+A warning goes to the error output, and the exit status stays 0:
+
+| Warning | Cause |
+|---|---|
+| `... segments, more than SP_SAY_SEGMENTS (80)` | The voice cuts the phrase. Split it, or define a larger `SP_SAY_SEGMENTS`. The tool always compares with 80. |
+| `... letters, more than the 255 that sp_say_start takes` | Split the phrase. |
+| `left out: ...` | Characters that the tool cannot say. |
+
+An error prints one line, `sp.py say: error: ...`, with the file and the line where it has one, and exits with status 1. Nothing is written then. A usage error, such as no text, exits with status 2.
+
+| Error | Cause |
+|---|---|
+| `... is not a symbol of the voice` | Symbols in braces or in the `--words` file that [speech.md](speech.md#the-text) does not have. |
+| `... is not a word` | A word in the `--words` file has characters other than letters and `'`. |
+| `... has no symbols` / `... is there twice` | A line of the `--words` file has only a word, or a word that is on another line too. |
+| `no words in ...` | A phrase has nothing to say. |
+| `the name ... is on line ... too` | Two phrases get the same name in the header. Put a name and `=` before one of them. |
+| `the output ... is the input file` | `--out` names the phrase file. |
+| `cannot read ...` / `cannot write ...` | The message has the reason. |
+
 ### Options for every command
 
 - `-C DIR`: run as if `sp.py` was started in `DIR`. `sp.py -C mygame bank list` is the same as `cd mygame; sp.py bank list`. With `new`, the new directory is made inside `DIR`.
@@ -515,6 +606,7 @@ An error prints `sp.py trk: error: ...`, with the song and the line where it has
 | `the gfx commands are not installed` | `tools/sp_gfx.py` is missing. |
 | `the snd commands are not installed` | `tools/sp_snd.py` is missing. |
 | `the trk commands are not installed` | `tools/sp_trk.py` is missing. |
+| `the say command is not installed` | `tools/sp_say_text.py` is missing. |
 | `... is outside the project` | `asset add` was given a file outside the project directory. |
 | `symbol ... is already used` | Another asset has that C name. Use `--symbol`. |
 | `no asset ...` | `asset remove` found no such asset in that list. |
@@ -637,6 +729,35 @@ def step_0_2_0(up):
 ```
 
 A step that changes the `Makefile` template needs the old template as its merge base. Before the template in `sp.py` changes, copy its `MAKEFILE_COMMON`, `MAKEFILE_NEX` and `MAKEFILE_DOTN` into `sp_upgrade.py` as `MAKEFILE_<version>_*`, for the version in `sp.MAKEFILE_TEMPLATE`. Add a function that formats them as `sp.makefile_text` does, and add it to `OLD_TEMPLATES`. Then change the template, set `MAKEFILE_TEMPLATE` in `sp.py` to the new version, and add a step that calls `merge_makefile()`. Add the step's tests to `tools/tests/test_sp_upgrade.py`.
+
+## `sp_say.py`
+
+```sh
+tools/sp_say.py tables [--out DIR]
+```
+
+Makes the tables of the `speech` folder ([speech.md](speech.md)) from the voice. A program that only speaks does not need it: the tables are in `src/speech/`.
+
+The voice is at the top of the file. `SOUNDS` has each sound as one to three segments, with the formants and their widths in Hz, the length in ms, and the levels of the voice, the breath and the noise. `PAUSES` has the pauses, `PACE` makes all sounds longer or shorter, and `NOISES` has the noises. After a change, run the command and build the program again.
+
+It writes `sp_say_tables.h`, `sp_say_waves.bin` and `sp_say_noises.bin` to `DIR`, or to `src/speech/` without `--out`. The same voice always gives the same files. It needs only Python.
+
+## `sp_say_words.py`
+
+```sh
+tools/sp_say_words.py CMUDICT LIST [LIST ...] [--out DIR]
+```
+
+Makes the two files that [`sp.py say`](#sppy-say) reads: `sp_say_words.txt`, the dictionary, and `sp_say_rules.txt`, the letter-to-sound rules. A program that only uses `sp.py say` does not need it. It writes them to `DIR`, or to `tools/` without `--out`.
+
+- `CMUDICT` is `cmudict.dict` of the [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict).
+- Each `LIST` is a word list of [12Dicts](http://wordlist.aspell.net/12dicts/). The files in `tools/` are made with `International/2of4brif.txt` and `American/6of12.txt`.
+
+The dictionary has the words that are in CMUdict and in a list, without the ones that `sp.py say` makes itself from another word and a regular ending. The tool changes their American sounds into British ones. `BATH` has the words with the long vowel of "bath", and `BRITISH` has the words that no general change gets right. To correct a word for every program, add it to `BRITISH` and run the tool again.
+
+The rules are counted from the same words. Each one says what a letter sounds like between some other letters.
+
+CMUdict has [its own licence](https://github.com/cmusphinx/cmudict/blob/master/LICENSE), which asks for its notice in every copy. The notice is at the top of both files. Alan Beale released the 12Dicts lists [to the public domain](http://wordlist.aspell.net/12dicts-readme/).
 
 ## `sp_df.py`
 

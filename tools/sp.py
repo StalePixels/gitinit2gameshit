@@ -2241,8 +2241,23 @@ def cmd_trk(args, out):
         raise SpGfxExit(code)
 
 
+@command("say", help="English text into the speech folder's symbols (docs/tools.md); \"sp.py say --help\" describes it",
+         args=[(("rest",), {"nargs": argparse.REMAINDER, "metavar": "ARGS"})], add_help=False)
+def cmd_say(args, out):
+    """Hands its arguments to sp_say_text.main(argv), from sp_say_text.py beside sp.py."""
+    if not os.path.isfile(os.path.join(TOOLS_DIR, "sp_say_text.py")):
+        raise SpError("the say command is not installed: %s has no sp_say_text.py" % TOOLS_DIR)
+    if TOOLS_DIR not in sys.path:
+        sys.path.insert(0, TOOLS_DIR)
+    sys.dont_write_bytecode = True      # no __pycache__ folder in the framework's tools/
+    import sp_say_text
+    code = sp_say_text.main(list(args.rest))
+    if code:
+        raise SpGfxExit(code)
+
+
 class SpGfxExit(Exception):
-    """sp_gfx.main, sp_snd.main or sp_trk.main returned a non-zero exit code; it has printed its own message."""
+    """sp_gfx.main, sp_snd.main, sp_trk.main or sp_say_text.main returned a non-zero exit code; it has printed its own message."""
 
 
 # ---------------------------------------------------------------------------
@@ -2269,11 +2284,11 @@ def run_git(argv, cwd):
 def main(argv=None):
     parser = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
-    # Everything after "gfx" belongs to sp_gfx, after "snd" to sp_snd, and
-    # after "trk" to sp_trk, options such as --help included.
+    # Everything after "gfx" belongs to sp_gfx, after "snd" to sp_snd,
+    # after "trk" to sp_trk, and after "say" to sp_say_text, options such as --help included.
     i = 2 if argv[:1] == ["-C"] else 0
     passthrough = None
-    if argv[i:i + 1] in (["gfx"], ["snd"], ["trk"]):
+    if argv[i:i + 1] in (["gfx"], ["snd"], ["trk"], ["say"]):
         argv, passthrough = argv[:i + 1], argv[i + 1:]
     args = parser.parse_args(argv)
     if passthrough is not None:
