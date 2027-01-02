@@ -14,6 +14,8 @@ This is a library of C source functions for the ZX Spectrum Next, for z88dk with
 2. Compile with `-I` set to this repo's `src/` folder, and include a folder's header, for example `#include "layer2/layer2.h"`.
 3. Add the `.c` and `.asm` files you call to your bank file lists (`.lst`). Each function is in a file with the same name, for example `src/layer2/sp_l2_320_pixel_put.c`. A function with a list of its own, for example `src/file/sp_nex_map_read.lst`, needs only one line, `@` and that list's path: the list brings everything the function calls. Such lists need the file list code of the `Makefile` that `sp.py new` writes ([docs/tools.md](docs/tools.md#file-lists)), which also puts each `_main` list in main memory and compiles each file once.
 
+**When in doubt, bank it up.** A 2 MB Next has 1792K of RAM, main memory has under 16K of it, and changing a bank takes a few instructions. Code that does not have to be there all the time, tables, letters, pictures and maps go in a bank ([docs/mem.md](docs/mem.md)).
+
 Every name in the library starts with `sp_` (macros and constants `SP_`).
 
 Agents: start with [AGENTS.md](AGENTS.md).
