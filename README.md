@@ -49,6 +49,7 @@ A project can state the core version it requires with `sp.py core set`. A folder
 |---|---|
 | `src/layer2` | [docs/layer2.md](docs/layer2.md) |
 | `src/iso3d` | [docs/iso3d.md](docs/iso3d.md) |
+| `src/room` | [docs/room.md](docs/room.md) |
 | `src/sprite` | [docs/sprite.md](docs/sprite.md) |
 | `src/palette` | [docs/palette.md](docs/palette.md) |
 | `src/dma` | [docs/dma.md](docs/dma.md) |
