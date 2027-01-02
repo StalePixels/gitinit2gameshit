@@ -14,6 +14,8 @@ Hardware: NextReg 0x6B (tilemap control), 0x6C (default tilemap attribute), 0x6E
 
 Each cell is two bytes: the tile number, then the attribute. Attribute bits 7:4 are the palette offset, bit 3 X mirror, bit 2 Y mirror, bit 1 rotate, and bit 0 ULA over tilemap (bit 8 of the tile number in 512-tile mode). When NextReg 0x6B bit 5 is set, each cell is one byte, the tile number only, and every cell takes its attribute from NextReg 0x6C. Cells are stored row by row: cell (row, col) is at `map + (row * columns + col) * cell size`.
 
+**Rows 0 and 31 do not show at 60 Hz.** The tilemap has 256 lines, and a 60 Hz display shows 240: lines 8 to 247, which are rows 1 to 30. At 50 Hz all 32 rows show. Keep text, scores and buttons in rows 1 to 30, and use rows 0 and 31 only for a background that can be lost.
+
 In text mode (NextReg 0x6B bit 3, `RTC_ACTIVATE_TEXT_MODE`) a tile definition is 8 bytes, one bit per pixel, and the attribute is read differently:
 
 - Attribute bits 7:1 are the palette offset and the pixel is bit 0 of the palette index: index = `(attr & 0xFE) | pixel`. A cell with attribute `2n` shows entry `2n` where its pixel is 0 (paper) and entry `2n + 1` where its pixel is 1 (ink). The tilemap palette therefore holds up to 128 paper and ink pairs.

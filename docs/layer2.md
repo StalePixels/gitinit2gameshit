@@ -21,6 +21,10 @@ A dot command compiles these files with `-Ddotn`, and may add `-DSP_L2_MMU_SLOT=
 - The zxnDMA, through `sp_dma_fill`, for `sp_l2_clear` and the per-mode clear functions.
 - The zxnDMA, programmed directly, for `sp_l2_256_blit16_dma`, `sp_l2_256_blit16_dma_lg`, `sp_l2_320_blit16_dma`, `sp_l2_320_rect_fill_dma` and `sp_l2_320_col_fill_dma`.
 
+## What shows at 60 Hz
+
+The 320x256 and 640x256 modes have 256 lines, and a 60 Hz display shows 240: lines 8 to 247. Lines 0 to 7 and 248 to 255 do not show. At 50 Hz all of them show. Draw the background over the whole screen, and keep everything that the player needs in lines 8 to 247. The 256x192 mode shows completely at both rates. The tilemap has the same limit ([tilemap.md](tilemap.md)).
+
 ## How these functions reach Layer 2 memory
 
 There are two methods. The program chooses one when it compiles the library:
