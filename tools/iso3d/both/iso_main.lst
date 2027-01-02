@@ -1,0 +1,11 @@
+iso_main.c
+{lib}/src/clock/sp_clock_start.c
+{lib}/src/clock/sp_clock_frame.c
+{lib}/src/clock/sp_clock_state.c
+{lib}/src/clock/sp_pass_start.c
+{lib}/src/clock/sp_pass_step.c
+{lib}/src/clock/sp_pass_part.c
+{lib}/src/irq/sp_irq_im2_on.c
+{lib}/src/irq/sp_irq_isr.asm
+{lib}/src/irq/sp_video_is_60hz.c
+{lib}/src/mem/sp_far16.c

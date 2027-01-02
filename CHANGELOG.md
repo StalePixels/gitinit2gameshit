@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 - WIP
+
+- New folder `iso3d`: an isometric view for games. Blocks are on Layer 2, in a fixed scene or one that scrolls over a map, and things that move are hardware sprites that go behind the blocks in front of them. The program has the world and the rules ([docs/iso3d.md](docs/iso3d.md)).
+- `sp.py new NAME --iso3d` makes a project with a small isometric room, and `--iso3d --scroll` one with a map that scrolls. `sp.py add --iso3d` adds the engine and the same start to a project that exists. Both write a Tiled project with the map ([docs/tools.md](docs/tools.md#sppy-add)).
+- New example and tutorial `06-haggis`: a small isometric game with a map from Tiled, the `iso3d`, `clock` and `tracker` folders, and controls from keys and a joystick ([docs/tutorials/06-haggis.md](docs/tutorials/06-haggis.md)).
+- New folder `clock`: the frame interrupt as a clock, and rules that run at their own rate while the picture moves in every frame, at the same speed at 50 and 60 Hz. `sp_clock_start` and `sp_clock_wait` count frames, and `sp_pass_start`, `sp_pass_step` and `sp_pass_part` time the passes of the rules ([docs/clock.md](docs/clock.md)).
+- New folder `ay`: `sp_ay_chip`, `sp_ay_write` and `sp_ay_silence` write the registers of the three AY chips ([docs/ay.md](docs/ay.md)).
+- `sp_keys_scan` reads every key that is down, and `sp_keys_map` turns 8 keys into the bits of a joystick, so a direction and fire work together and keys join with a pad. `sp_controls_update` finds what was pressed and released. `sp_keys_first` and `sp_keys_up_wait` are for menus where the player chooses the keys. `SP_KEY_*` names every key ([docs/input.md](docs/input.md#controls-from-keys-and-a-joystick)).
+- `sp_irq_vector_set`: gives the line interrupt or a CTC channel a routine of its own ([docs/irq.md](docs/irq.md#sp_irq_vector_set)).
+- `sp_spr_list_clear`, `sp_spr_list_add` and `sp_spr_list_send`: every sprite of a picture in one list, sent to the hardware at once, from the program or from the interrupt ([docs/sprite.md](docs/sprite.md#sending-a-list-from-an-interrupt)).
+- `sp_spr_cache_init`, `sp_spr_cache_next` and `sp_spr_cache_get`: a cache for a program with more tiles than pattern RAM holds ([docs/sprite.md](docs/sprite.md#using-the-pattern-cache)).
+- `sp_spr_4bpp_pack`: makes a 4-bit pattern from 16x16 pixels of one byte each ([docs/sprite.md](docs/sprite.md#sp_spr_4bpp_pack)).
+- `sp_l2_256_scroll_set` and `sp_l2_320_scroll_set` set the scroll of Layer 2. `sp_l2_256_ring_start`, `sp_l2_256_ring_move`, `sp_l2_320_ring_start` and `sp_l2_320_ring_move` scroll over a world that is larger than Layer 2, and draw only the cells that come in ([docs/layer2.md](docs/layer2.md#scroll-and-the-ring)).
+- `sp_pal_9bit_fade`: writes a palette at a part of its brightness ([docs/palette.md](docs/palette.md#sp_pal_9bit_fade)).
+- `sp.py gfx iso3d`: converts an isometric `.tmx` map, which Tiled and plain editors can change, into blocks for the `iso3d` folder and a C header with the places of its objects. It reads `.tsx` tilesets and the classes of a `.tiled-project` file ([docs/gfx.md](docs/gfx.md#sppy-gfx-iso3d)).
+- A bank can have rules of its own in `src/NAME/NAME.mk`, which `banks.mk` includes ([docs/tools.md](docs/tools.md#what-banksmk-holds)).
+- `sp_u16_digits`, `sp_bcd_add` and `sp_bcd_digits`: numbers as digits with no division, and scores in packed BCD ([docs/text.md](docs/text.md#sp_u16_digits)).
+- `sp_upgrade.py` has a 0.5.0 step: it adds `sp.py add --iso3d` to a project's `AGENTS.md`. No project has to change for this version ([docs/tools.md](docs/tools.md#the-steps)).
+
 ## 0.4.0 - 20261230
 
 - New folder `speech`: a voice that makes speech while the program runs, from a text with the symbols of the Currah µSpeech. `sp_say_start` takes a text, and `sp_say_make` makes the next samples, which the program sends to a DAC. It has no recordings. Its tables take 30720 bytes in four pages, and it needs about a quarter of the CPU at 28 MHz while it speaks ([docs/speech.md](docs/speech.md)).

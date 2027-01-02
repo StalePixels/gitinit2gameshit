@@ -48,6 +48,7 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | Folder | Doc |
 |---|---|
 | `src/layer2` | [docs/layer2.md](docs/layer2.md) |
+| `src/iso3d` | [docs/iso3d.md](docs/iso3d.md) |
 | `src/sprite` | [docs/sprite.md](docs/sprite.md) |
 | `src/palette` | [docs/palette.md](docs/palette.md) |
 | `src/dma` | [docs/dma.md](docs/dma.md) |
@@ -65,9 +66,11 @@ A project can state the core version it requires with `sp.py core set`. A folder
 | `src/rand` | [docs/rand.md](docs/rand.md) |
 | `src/vidplayer` | [docs/vidplayer.md](docs/vidplayer.md) |
 | `src/cache` | [docs/cache.md](docs/cache.md) |
+| `src/clock` | [docs/clock.md](docs/clock.md) |
 | `src/sound` | [docs/sound.md](docs/sound.md) |
 | `src/speech` | [docs/speech.md](docs/speech.md) |
 | `src/tracker` | [docs/tracker.md](docs/tracker.md) |
+| `src/ay` | [docs/ay.md](docs/ay.md) |
 | `src/zxn` | [docs/zxn.md](docs/zxn.md) |
 | `desktop` (experimental) | [docs/desktop.md](docs/desktop.md) |
 | `tools` | [docs/tools.md](docs/tools.md) |

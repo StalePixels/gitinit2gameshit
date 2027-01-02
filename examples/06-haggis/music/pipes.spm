@@ -1,0 +1,67 @@
+spm 1
+title Scotland the Brave
+by gitinit2gameshit
+credit Traditional. In print by 1895
+
+; The first part of Scotland the Brave, a march by nobody knows whom. Keith Norman MacDonald
+; printed it in the Gesto Collection of Highland Music in 1895.
+;
+;   A1  the chanter       B1  the chanter again, a little out of tune, for the reedy sound
+;   C1  a snare drum
+;   A2 B2  the tenor drones    C2  the bass drone
+;
+; Chip 0 is free for the sounds of the game. A quarter note is 12 rows, which is 30 ticks: the
+; game lets a note out of the pipes every 30 ticks.
+;
+; A chanter cannot stop between two notes of the same pitch. So the piper plays a very short
+; high note in front, a grace note. Here they are 1 row long.
+
+instrument chanter
+  steps 15 13 14*200
+  release 0
+  vibrato 14 9
+instrument reed
+  steps 12 11*200
+  release 0
+  detune 2
+instrument drone
+  steps 9 10*200
+  release 2
+instrument drone2
+  steps 9 10*200
+  release 2
+  detune 3
+instrument bass
+  steps 11 12*200
+  release 2
+instrument snare
+  steps 13+10n4 12n7x 10n8x*2 7n9x*2 4n10x*2 / 0*200
+  release 1
+
+tune pipes chips 2
+
+pattern one bar w
+  G5:1 A4:11 G5:1 A4:8 B4:3 G5:1 C#5:8 A4:3 G5:1 C#5:8 E5:3 |
+  G5:1 A5:11 E5:1 A5:8 G5:3 A5:9 E5:3 G5:1 C#5:8 A4:3 |
+pattern two bar w
+  G5:1 D5:11 G5:1 F#5:8 D5:3 G5:1 C#5:8 E5:3 G5:1 C#5:8 A4:3 |
+  G5:1 B4:11 G5:1 E5:8 F#5:3 G5:1 E5:8 D5:3 G5:1 C#5:8 B4:3 |
+pattern last bar w
+  G5:1 D5:11 G5:1 F#5:8 D5:3 G5:1 C#5:8 E5:3 G5:1 A4:8 C#5:3 |
+  G5:1 B4:11 G5:1 A4:8 D5:1 A4:2 G5:1 A4:23 |
+pattern hold bar w
+  A3:48 |
+pattern low bar w
+  A2:48 |
+pattern beat bar w
+  C5:12 C5:9 C5:3 C5:12 C5:3 C5:3 C5:3 C5:3 |
+pattern roll bar w
+  C5:9 C5:3 C5:9 C5:3 C5:3 C5:3 C5:3 C5:3 C5:12 |
+
+section march 8w tempo 2.5 loop
+  A1 @chanter v15 one two one last
+  B1 @reed v13 one two one last
+  C1 @snare v10 beat*3 roll beat*3 roll
+  A2 @drone v11 hold*8
+  B2 @drone2 v11 hold*8
+  C2 @bass v12 low*8

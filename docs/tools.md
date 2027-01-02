@@ -92,7 +92,9 @@ For a dot command, `SP_PRAGMAS` also sets z88dk's `DOTN_LAST_PAGE` to the highes
 
 The bank rules use names that the `Makefile` defines: `CC`, `CFLAGS`, `TMP_DIR`, `DEPS`, the `dirs` target, the file list functions and `SP_SRCS_NAME`, and `Q` and `SAY` for the output (`banks.mk` gives these two defaults). A `Makefile` that you write yourself must define them too. It must define the file list functions and `DEPS` before `include banks.mk`, because make expands a rule's prerequisites when it reads the rule: names defined later are empty there, and a changed file does not rebuild its bank. `SP_SRCS_NAME` comes after `include banks.mk`, because it needs the bank names. `DEPS` also names the framework's headers through `SP_LIB`, which `banks.mk` sets, so it is defined with `=`, not `:=`, and a change to a framework header compiles every bank again.
 
-`sp.py` writes all of `banks.mk` each time it changes it: `new`, `bank add`, `bank remove`, `asset add`, `asset remove`, `core set` and `core clear`. `lib add` and `lib remove` do not write it. After an update of the framework, any of these commands writes `banks.mk` as that framework makes it, for example `sp.py core set` with the project's own core version, or `sp.py core clear` in a project without one. `sp_upgrade.py` runs each step once, so it does not write `banks.mk` again for a project already at the framework's version.
+When a bank `NAME` has a file `src/NAME/NAME.mk`, `banks.mk` includes it at its end. Put rules there for files that `make` writes for the bank. The `Makefile` sets `CFLAGS` after it includes `banks.mk`, so a plain `CFLAGS +=` there has no effect. Set it for the targets: `$(TMP_DIR)/bank_NAME.o: CFLAGS += -Ibuild/map`.
+
+`sp.py` writes all of `banks.mk` each time it changes it: `new`, `add`, `bank add`, `bank remove`, `asset add`, `asset remove`, `core set` and `core clear`. `lib add` and `lib remove` do not write it. After an update of the framework, any of these commands writes `banks.mk` as that framework makes it, for example `sp.py core set` with the project's own core version, or `sp.py core clear` in a project without one. `sp_upgrade.py` runs each step once, so it does not write `banks.mk` again for a project already at the framework's version.
 
 `sp.py` reads `banks.mk` back to learn the project. It finds the project from the current directory, or from the directory given with `-C`, by looking for `banks.mk` there and in the directories above it.
 
@@ -101,7 +103,7 @@ The bank rules use names that the `Makefile` defines: `CC`, `CFLAGS`, `TMP_DIR`,
 ### sp.py new
 
 ```
-sp.py new NAME [--dotn] [--empty] [--lib-path PATH | --no-git]
+sp.py new NAME [--dotn | --empty | --iso3d [--scroll]] [--lib-path PATH | --no-git]
 ```
 
 Makes the directory `NAME` with a project in it. `NAME` is also the program name. It must start with a letter and have only letters, digits and `_`. A dot command name has at most 8 characters.
@@ -109,13 +111,14 @@ Makes the directory `NAME` with a project in it. `NAME` is also the program name
 - Without `--dotn` the project builds a NEX. With `--dotn` it builds a dot command (`-subtype=dotn`, compiled with `-Ddotn`).
 - Without `--lib-path` or `--no-git`, `new` runs `git init` in the new directory and adds the framework as a git submodule at `lib/gitinit2gameshit`, from `https://github.com/StalePixels/gitinit2gameshit.git`. This needs git and a network connection.
 - With `--empty`, `src/main.c` has an empty `main()` and `src/main.lst` names only `main.c`. The project builds as it is. A NEX's `main()` loops forever, because a NEX has nothing to return to.
+- With `--iso3d`, the program is a small isometric room with a figure that walks behind blocks, drawn by the [iso3d](iso3d.md) folder. With `--iso3d --scroll`, it is a larger map that scrolls with the figure. The project is an empty one with [`sp.py add --iso3d`](#sppy-add) done, and a `src/main.c` that runs it. Neither goes with `--dotn` or `--empty`.
 - With `--lib-path PATH`, the project uses the framework checkout at `PATH` and runs no git command. A relative `PATH` is relative to the current directory. `banks.mk` stores the path relative to the project, worked out from the real paths of both, so a path through a symbolic link gives the same result. The build mounts that directory into the z88dk container as well as the project. `sp.py` is then `PATH/tools/sp.py`, not `lib/gitinit2gameshit/tools/sp.py`.
 - With `--no-git`, `new` runs no git command and writes no `.gitignore`. It copies the framework that the running `sp.py` belongs to into `lib/gitinit2gameshit`, without its `.git`, `.gitignore` and `build` files, so the project holds its own copy for any version control or none. `sp.py` is then `lib/gitinit2gameshit/tools/sp.py`, as with the submodule. A project directory inside that framework stops the command; use `--lib-path` there.
 - A project inside the framework repository, such as an example in `examples/NAME`, uses `--lib-path ..` from `examples/`. `banks.mk` then has `SP_LIB := ../..`.
 
 `new` writes the files in the table above and adds the library functions that `src/main.c` calls to `src/main.lst`, with every library function they call. The program sets Layer 2 to 256x192, clears it, draws rectangles and shows it. The NEX then runs until the machine is reset. The dot command waits for SPACE, hides Layer 2 and returns.
 
-`new` makes no banks. Add them with `sp.py bank add`.
+Without `--iso3d`, `new` makes no banks. Add them with `sp.py bank add`.
 
 The NEX `Makefile` links with `-Cz"--clean --fullsize --main-fence 0xC000"`. To state that the NEX needs a 2 MB Next, add `--nex-2mb` inside that string. [RAM in a NEX](mem.md#ram-in-a-nex) explains the RAM required field.
 
@@ -127,6 +130,60 @@ Example:
 python3 path/to/gitinit2gameshit/tools/sp.py new mygame
 python3 path/to/gitinit2gameshit/tools/sp.py new mytool --dotn --lib-path path/to/gitinit2gameshit
 ```
+
+### sp.py add
+
+```
+sp.py add --iso3d [--scroll] [--bank N] [--layer2 N] [--data PAGE]
+```
+
+Adds the isometric engine of the [iso3d](iso3d.md) folder to the project, with a small world that runs at once: a room, or with `--scroll` a map that scrolls.
+
+| Files | What they are |
+|---|---|
+| `src/iso/` | The bank `iso`: the engine and the code of the view. `iso.h` has the three functions for your main program, and `iso_pages.h` the RAM. `iso_world.c` has the window and the blocks, `iso_rules.c` the walk of the figure, and `iso_art.c` the table of pictures |
+| `src/iso/iso.mk` | The rules for the files that `make` writes from `art/`. `banks.mk` includes it |
+| `src/isoart/`, `src/isomap/` | The pages of the pictures and of the map |
+| `art/map/` | A [Tiled](https://www.mapeditor.org) project: `NAME.tiled-project`, the map `world.tmx`, and its tiles `blocks.tsx` and `blocks.png`. A `.gitignore` keeps Tiled's session file out of git |
+| `art/walker.png` | The picture of the figure |
+
+Edit the map in Tiled, or as text, and run `make`. [`sp.py gfx iso3d`](gfx.md#sppy-gfx-iso3d) turns it into blocks. The number of a tile in `blocks.png` is the number of its picture in `iso_art.c`.
+
+The command changes `banks.mk` and no other file of the project. It prints the lines to add to your main program:
+
+```c
+#include "iso/iso.h"
+
+sp_clock_start(iso_interrupt);
+iso_start();
+for (;;)
+    iso_frame();
+```
+
+A program with an interrupt handler of its own calls `sp_clock_frame` and `sp_iso_show` from it, each once in a frame.
+
+The RAM it takes, which `src/iso/iso_pages.h` names:
+
+| Option | Default | |
+|---|---|---|
+| `--bank N` | 19 | The 16K bank of the code |
+| | 9 to 11 | The first Layer 2 picture |
+| `--layer2 N` | 16 to 18 | The second Layer 2 picture: 16K bank N and the two after it |
+| `--data PAGE` | 24 to 26 | 8K pages: the engine's tables, the pictures, and the map |
+
+`sp.py` knows the banks and pages in `banks.mk` only. When your program keeps data in other RAM, compare the table with your own plan. Banks 16 to 19 and pages 24 to 26 are free in a game that SPO/OGE has made, unless its `gfx/pictures.json` uses them.
+
+The command checks everything before it writes. It stops, and changes nothing, when:
+
+- the project is a dot command;
+- the engine is in the project already;
+- a bank or page in `banks.mk` has some of the RAM, or a name that the engine needs. The message names the option to use;
+- one of the files is there already;
+- a library function that the engine needs is in another bank. Move its line to `src/main.lst`.
+
+The files come from the framework's `tools/iso3d/`. `tools/iso3d/make_start.py` makes the pictures and the maps in it.
+
+For a [desktop build](desktop.md), give the folder of the map's header: `sp.py desktop build --include build/map`.
 
 ### sp.py bank add
 
@@ -693,6 +750,8 @@ A step searches the project's own text files. It leaves out every `build/` folde
 0.4.0: no change to the build.
 
 - `AGENTS.md`: the lines about `sp.py say`, after the lines about `sp.py size` and `sp.py trk`. The step leaves the file as it is when those lines are not there, or were changed, or when the file names `sp.py say`.
+
+0.5.0: no change to the build. It adds `sp.py add --iso3d` to the list of commands in `AGENTS.md`, when the lines of 0.4.0 are there as `sp.py` wrote them.
 
 ### Errors
 

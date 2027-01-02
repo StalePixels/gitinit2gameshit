@@ -1,6 +1,6 @@
 # sprite
 
-Hardware sprites: layer setup, the transparent colour, the clip window, pattern upload, and the sprite attributes that place, hide and move sprites.
+Hardware sprites: layer setup, the transparent colour, the clip window, pattern upload, the sprite attributes that place, hide and move sprites, a list that sends every sprite of a picture at once, and a cache for programs with more tiles than pattern RAM holds.
 
 ```c
 #include "sprite/sprite.h"
@@ -18,7 +18,7 @@ MMU slots: no function here changes an MMU slot. The pattern data must be readab
 
 ## Checks and the caller
 
-The functions that write sprite attributes or pattern RAM check their numbers on every call. `sp_spr_attr4_set`, `sp_spr_attr5_set`, `sp_spr_relative_set`, `sp_spr_tween` and the two upload functions return -1 and write nothing when a slot, position, pattern or pattern range is out of range. `sp_spr_hide` does nothing for a slot over 127.
+The functions that write sprite attributes or pattern RAM check their numbers on every call. `sp_spr_attr4_set`, `sp_spr_attr5_set`, `sp_spr_relative_set`, `sp_spr_tween` and the two upload functions return -1 and write nothing when a slot, position, pattern or pattern range is out of range. `sp_spr_hide` does nothing for a slot over 127. `sp_spr_list_add` returns -1 and leaves the list as it was. `sp_spr_cache_get` returns `SP_SPR_NONE` for a tile out of range.
 
 `flags` and `ext` are not checked. Each function drops the bits it does not use and writes the rest to the hardware as they are. `sp_spr_layers_set`, `sp_spr_transparency_set` and `sp_spr_clip_set` write their arguments to the NextRegs without a check. `sp_spr_hide_all` does not check its range; see its section. No function checks the size of a `src` buffer.
 
@@ -48,6 +48,10 @@ Macros and types:
 - ext: `SP_SPR_4BPP` (0x80, 4-bit pattern, numbered 0 to 127), `SP_SPR_REL_PALETTE` (0x40, relative only), `SP_SPR_UNIFIED` (0x20, anchor only), `SP_SPR_XSCALE_2X` (0x08), `SP_SPR_XSCALE_4X` (0x10), `SP_SPR_XSCALE_8X` (0x18), `SP_SPR_YSCALE_2X` (0x02), `SP_SPR_YSCALE_4X` (0x04), `SP_SPR_YSCALE_8X` (0x06), `SP_SPR_REL_PATTERN` (0x01, relative only).
 - `SP_SPR_SLOTS` (128): the number of sprite slots.
 - `typedef void (*sp_spr_tween_fn_t)(int16_t x, int16_t y, void *user);` is the callback type for `sp_spr_tween`.
+- `SP_SPR_LIST_MAX` (128): the sprites that a list holds.
+- `sp_spr_list_t`: a list of sprites. `count` is the number of sprites in it, and `bytes` has five attribute bytes for each.
+- `SP_SPR_NONE` (0xFF): no pattern.
+- `sp_spr_cache_t`: a cache of patterns. A program reads only `fresh`; the other fields belong to the functions.
 
 ## Sprite coordinates and the visible area
 
@@ -86,6 +90,80 @@ The index after reset is 0xE3, so 8-bit pixel value 0xE3 and 4-bit pixel value 3
 When the sprite palette holds entry n = colour n in RRRGGGBB form (see `docs/palette.md`), entries 1 to 15 are dark blues and greens close to black, so a 4-bit sprite with palette offset 0 is nearly black. Load the slice the 4-bit sprites use, for example with `sp_pal_8bit_load(RPC_SELECT_SPRITES_PALETTE_0, o * 16, ...)`.
 
 4-bit and 8-bit patterns share pattern RAM. 8-bit pattern n is 4-bit patterns 2n and 2n + 1, so a program that uses 8-bit patterns 0 and 1 starts its 4-bit patterns at 4.
+
+## Sending a list from an interrupt
+
+The main loop builds a list while the interrupt handler sends the last one. Two lists let the loop start on the next picture before the interrupt has sent the one that waits:
+
+```c
+static sp_spr_list_t lists[2];
+static uint8_t back;                    /* the list that the loop builds */
+static volatile uint8_t front, ready;   /* the list that waits, and 1 while it waits */
+
+void frame(void)                        /* the interrupt handler, in main memory */
+{
+    if (ready) {
+        sp_spr_list_send(&lists[front]);
+        ready = 0;
+    }
+}
+
+void picture(void)                      /* the main loop, for each picture */
+{
+    sp_spr_list_clear(&lists[back]);
+    /* sp_spr_list_add for each sprite */
+    while (ready) {
+    }
+    front = back;
+    ready = 1;
+    back ^= 1;
+}
+```
+
+`frame` is the handler given to `sp_irq_im2_on` ([irq.md](irq.md)). The handler and the lists must be in main memory, and so must `sp_spr_list_send`: `sp.py lib add sp_spr_list_send main`.
+
+Port 0x303B selects the sprite slot and the pattern upload address together. If the interrupt sends a list in the middle of a pattern upload, the rest of the upload goes to the wrong pattern. If it does so between the select and the bytes of `sp_spr_attr5_set`, `sp_spr_relative_set` or another function that writes attributes, those bytes go to the wrong slot. Keep them apart in one of these ways:
+
+- Upload only while `ready` is 0. The handler above then sends nothing.
+- Turn interrupts off for each upload. The interrupt then waits until the upload ends, so upload one pattern at a time.
+
+## Using the pattern cache
+
+A program with more 16x16 tiles than pattern RAM holds gets the pattern for each tile from a cache, and uploads a tile only when it is new there. The cache never replaces a pattern that this picture or the one before uses, so the program can upload while the picture before is on the display.
+
+That holds only when the picture before is on the display. Wait until the interrupt has sent its list, then call `sp_spr_cache_next`. No upload then meets a send either, and one list is enough:
+
+```c
+static sp_spr_list_t list;
+static sp_spr_cache_t cache;
+static uint8_t place[TILES];
+static volatile uint8_t ready;          /* the handler sends the list and clears it, as above */
+
+/* once: sp_spr_cache_init(&cache, place, TILES, 0, 128); */
+
+void picture(void)
+{
+    uint8_t n, pattern;
+
+    while (ready) {
+    }
+    sp_spr_cache_next(&cache);
+    sp_spr_list_clear(&list);
+    for (n = 0; n != things; ++n) {
+        pattern = sp_spr_cache_get(&cache, thing[n].tile);
+        if (pattern == SP_SPR_NONE)
+            continue;                   /* no pattern is free: this sprite does not show */
+        if (cache.fresh)
+            sp_spr_4bpp_pattern_upload(pattern, 1, tile_data(thing[n].tile));
+        sp_spr_list_add(&list, thing[n].x, thing[n].y, pattern, SP_SPR_VISIBLE, SP_SPR_4BPP);
+    }
+    ready = 1;
+}
+```
+
+To have a pattern for every tile, the cache needs as many patterns as two pictures in a row use together.
+
+For 8-bit patterns, give `sp_spr_cache_init` a range within 0 to 63 and upload with `sp_spr_8bpp_pattern_upload`. Two caches, one for each pixel depth, can share pattern RAM when their ranges do not overlap: 8-bit pattern n is 4-bit patterns 2n and 2n + 1.
 
 ## sp_spr_layers_set
 
@@ -333,3 +411,166 @@ Moves an anchor sprite from (`x1`, `y1`) to (`x2`, `y2`), at most `step` pixels 
 **Calls** `sp_spr_attr5_set`.
 
 **Since** `0.1.0`
+
+## sp_spr_list_clear
+
+```c
+void sp_spr_list_clear(sp_spr_list_t *l);
+```
+
+Empties the list. A list with every byte 0, such as a static one at the start of a program, is empty too.
+
+**Arguments**
+
+- `l`: the list.
+
+**Returns** nothing.
+
+**Changes** `l->count`.
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_spr_list_add
+
+```c
+int8_t sp_spr_list_add(sp_spr_list_t *l, uint16_t x, uint16_t y, uint8_t pattern, uint8_t flags, uint8_t ext) __preserves_regs(iyl,iyh) __z88dk_callee;
+```
+
+Adds an anchor sprite in the 5-byte form to the end of the list. The first sprite of the list gets slot 0, the next slot 1, and so on. It writes nothing to the hardware.
+
+**Arguments**
+
+- `l`: the list.
+- `x`, `y`, `pattern`, `flags`, `ext`: as for `sp_spr_attr5_set`. A sprite without `SP_SPR_VISIBLE` takes a slot and does not show.
+
+**Returns** 0, or -1 when the list is full or an argument is out of range. The list stays as it was on -1.
+
+**Changes** the list.
+
+**Keeps** IX and IY. A, BC, DE, HL, the alternate BC, DE and HL, and the flags can change.
+
+The function is assembly. `sp_spr_list_add.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_spr_list_send
+
+```c
+void sp_spr_list_send(const sp_spr_list_t *l) __preserves_regs(iyl,iyh) __z88dk_fastcall;
+```
+
+Writes the whole list to slots 0 and up. It then hides the slots that the last send used and this one does not, by writing four zero bytes to each. It keeps the number of slots that the last send used, whichever list that was, and starts from 0. Slots that other functions showed are not hidden: call `sp_spr_hide_all(0, 0)` before the first send.
+
+An interrupt handler can call it when it links in main memory. It must not interrupt a pattern upload or another function that writes sprite attributes. See "Sending a list from an interrupt" above.
+
+**Arguments**
+
+- `l`: the list, readable when the function runs.
+
+**Returns** nothing.
+
+**Changes** the attributes of the slots, and the slot and pattern upload address selected at port 0x303B.
+
+**Keeps** IX and IY. A, BC, DE, HL and the flags can change.
+
+The function is assembly. `sp_spr_list_send.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_spr_cache_init
+
+```c
+void sp_spr_cache_init(sp_spr_cache_t *c, uint8_t *place, uint16_t tiles, uint8_t first, uint8_t count);
+```
+
+Empties the cache and gives it its patterns. Call it again to empty the cache, for example after something else has written to its patterns. See "Using the pattern cache" above.
+
+**Arguments**
+
+- `c`: the cache, in the program's own memory.
+- `place`: one byte for each tile. The cache keeps the pattern of each tile there. It must be mapped whenever `sp_spr_cache_init` or `sp_spr_cache_get` runs.
+- `tiles`: the number of tiles, 0 to 65535. Tiles are numbered from 0.
+- `first`, `count`: the patterns that the cache may use, as 8-bit pattern numbers (0 to 63) or 4-bit pattern numbers (0 to 127). The function does not know the pixel depth, so it does not check an 8-bit range. A range that runs past pattern 127 stops there. With `count` 0 or `first` over 127, the cache has no patterns.
+
+**Returns** nothing.
+
+**Changes** the cache and the `tiles` bytes at `place`.
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_spr_cache_next
+
+```c
+void sp_spr_cache_next(sp_spr_cache_t *c);
+```
+
+Starts the next picture. Call it once for each picture, before the first `sp_spr_cache_get` of that picture, when the picture before is on the display.
+
+**Arguments**
+
+- `c`: the cache.
+
+**Returns** nothing.
+
+**Changes** the cache.
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_spr_cache_get
+
+```c
+uint8_t sp_spr_cache_get(sp_spr_cache_t *c, uint16_t tile) __preserves_regs(iyl,iyh) __z88dk_callee;
+```
+
+Finds the pattern for a tile, and marks it as used by this picture. A tile that has no pattern gets one that neither this picture nor the one before uses. The tile that was there loses it.
+
+`c->fresh` is then 1, and the program must upload the tile to the pattern before the picture shows. The next call for the same tile sets `c->fresh` to 0, whether the program uploaded it or not.
+
+**Arguments**
+
+- `c`: the cache.
+- `tile`: 0 to `tiles` - 1.
+
+**Returns** the pattern, or `SP_SPR_NONE` when this picture and the one before use every pattern of the cache, or when `tile` is out of range.
+
+**Changes** the cache, `c->fresh` and the bytes at `place`.
+
+**Keeps** IX and IY. A, BC, DE, HL, the alternate AF and the flags can change.
+
+The function is assembly. `sp_spr_cache_get.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_spr_4bpp_pack
+
+```c
+void sp_spr_4bpp_pack(uint8_t *dst, const uint8_t *src, uint16_t stride);
+```
+
+Makes one 4-bit pattern from 16x16 pixels of one byte each. It takes the low 4 bits of every pixel and puts the first pixel of each pair in bits 7:4. It is for setup: a program packs its tiles once and uploads them with `sp_spr_4bpp_pattern_upload`.
+
+**Arguments**
+
+- `dst`: 128 bytes for the pattern.
+- `src`: the top left pixel.
+- `stride`: bytes from one row of `src` to the next, for example the width of the image.
+
+**Returns** nothing.
+
+**Changes** the 128 bytes at `dst`.
+
+**Calls** none.
+
+**Since** `0.5.0`

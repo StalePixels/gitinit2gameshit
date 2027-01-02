@@ -44,7 +44,7 @@ In a byte buffer, entry `n` is bytes `2n` and `2n+1`. As a `uint16_t`, the 1st b
 
 ## Checks and the caller
 
-Each function that takes `first` and `count` checks the range once, before it writes or reads any entry, and returns `SP_PAL_EINVAL` when `first + count` is greater than 256. `palette` is not checked: only bits 6:4 are used, and the other bits are dropped. The colour values are not checked: each byte goes to NextReg 0x41 or 0x44 as it is, so the caller keeps the unused bits of the 2nd byte at 0. The `src` and `dst` buffers are not checked. `sp_rgb333_to_9bit` uses only the low 3 bits of each level.
+Each function that takes `first` and `count` checks the range once, before it writes or reads any entry, and returns `SP_PAL_EINVAL` when `first + count` is greater than 256. `palette` is not checked: only bits 6:4 are used, and the other bits are dropped. The colour values are not checked: each byte goes to NextReg 0x41 or 0x44 as it is (`sp_pal_9bit_fade` changes only the levels), so the caller keeps the unused bits of the 2nd byte at 0. The `src` and `dst` buffers are not checked. `sp_rgb333_to_9bit` uses only the low 3 bits of each level.
 
 ## Rules for the caller
 
@@ -96,6 +96,41 @@ Writes `count` 9-bit colours from `src` to the palette, starting at index `first
 **Calls** none.
 
 **Since** `0.1.0`
+
+## sp_pal_9bit_fade
+
+```c
+uint8_t sp_pal_9bit_fade(uint8_t palette, uint8_t first, const uint8_t *src, uint8_t count, uint8_t level);
+```
+
+Writes `count` 9-bit colours from `src` to the palette, starting at index `first`, with each of R, G and B multiplied by `level` / 8. The result is rounded to the nearest level, and a half goes up. Level 0 is black, and level 8 writes the colours as they are. Bits 7:1 of the 2nd byte stay, so a Layer 2 priority colour keeps its priority. `src` does not change: a fade calls the function with the same `src` and another `level` for each step.
+
+An entry with a 1st byte equal to the global transparent colour, NextReg 0x14, is written as it is, so transparent pixels stay transparent. In a sprite palette it fades as the others do, because sprites have a transparent index and no transparent colour. The tilemap has a transparent index too, and uses the transparent colour only in text mode: in its other modes, give no visible pixel that colour, or it does not fade.
+
+Another colour can become the transparent colour, and its pixels are then not drawn. This happens when the top eight bits of the faded colour equal NextReg 0x14:
+
+- A component of 7 comes only from a 7 at level 8. So with R or G of the transparent colour at 7, such as the 0xE3 after reset, no colour turns transparent at levels 0 to 7.
+- With a transparent colour of 0x00, every colour that fades to black turns transparent, and at level 0 that is all of them.
+- With any other transparent colour, a brighter colour of about the same hue can pass through it. Use a transparent colour with R or G at 7.
+
+**Arguments**
+- `palette`: an `RPC_SELECT_*` value.
+- `first`: first index, 0-255.
+- `src`: `2 * count` bytes in the 9-bit form.
+- `count`: number of entries, 1-255, or 0 for 256.
+- `level`: 0-8. It is not checked: a higher level writes wrong colours.
+
+**Returns** `SP_PAL_OK`, or `SP_PAL_EINVAL` if `first + count` is greater than 256. In that case nothing is written.
+
+**Changes** NextReg 0x40 and the palette entries written.
+
+Start it when the display has passed the picture, for example after `sp_frame_wait` ([irq.md](irq.md)), or a part of the picture shows the new colours before the rest.
+
+The loop over the entries is assembly. `sp_pal_9bit_fade.c` also holds it in C, commented out, for reference.
+
+**Calls** none.
+
+**Since** `0.5.0`
 
 ## sp_pal_8bit_fill
 

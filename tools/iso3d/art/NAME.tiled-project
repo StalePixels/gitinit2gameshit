@@ -1,0 +1,47 @@
+{
+    "automappingRulesFile": "",
+    "commands": [
+    ],
+    "extensionsPath": "extensions",
+    "folders": [
+        "."
+    ],
+    "properties": [
+    ],
+    "propertyTypes": [
+        {
+            "color": "#ff40c0ff",
+            "drawFill": true,
+            "id": 1,
+            "members": [
+            ],
+            "name": "area",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        },
+        {
+            "color": "#ffffc000",
+            "drawFill": true,
+            "id": 2,
+            "members": [
+                {
+                    "name": "palette",
+                    "type": "int",
+                    "value": 0
+                },
+                {
+                    "name": "pic",
+                    "type": "int",
+                    "value": 0
+                }
+            ],
+            "name": "mover",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        }
+    ]
+}

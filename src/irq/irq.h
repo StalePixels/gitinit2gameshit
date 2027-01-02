@@ -10,8 +10,8 @@
  * assembly in SECTION code_user and bss_user, so it stays in main memory.
  * The handler that sp_irq_isr calls, and the vector table, must be in main
  * memory too: an interrupt can arrive while any bank is mapped.
- * sp_irq_im2_on runs once, at setup: link sp_irq_im2_on.c in main memory
- * or in a bank, as the program chooses.
+ * sp_irq_im2_on and sp_irq_vector_set are setup code: link them in main
+ * memory or in a bank, as the program chooses.
  */
 
 /* The line sp_frame_wait counts: the first line after the 192 ULA pixel
@@ -59,6 +59,31 @@ void sp_irq_isr(void) __preserves_regs(a,b,c,d,e,h,l,iyl,iyh);
  *   ei and reti. Not called from C. It is in sp_irq_isr.asm.
  */
 void sp_irq_spurious(void) __preserves_regs(a,b,c,d,e,h,l,iyl,iyh);
+
+/* The entries of the vector table that sp_irq_vector_set sets. */
+#define SP_IRQ_LINE    0                       /* the line interrupt */
+#define SP_IRQ_CTC(n)  ((uint8_t)(3 + (n)))    /* CTC channel n, 0 to 7 */
+
+/*
+ * sp_irq_vector_set - give the line interrupt or a CTC channel a routine of
+ * its own, or take it away. Call it after sp_irq_im2_on.
+ *   entry: SP_IRQ_LINE or SP_IRQ_CTC(n).
+ *   isr:   the interrupt routine, in main memory, or 0. The hardware calls
+ *          it, not sp_irq_isr: it saves every register that it uses, and
+ *          the NextReg selected at port 0x243B if it selects another, and
+ *          it ends with ei and reti.
+ *   Finds the table from I and NextReg 0xC0 and sets the entry. With an isr,
+ *   clears the source's status (NextReg 0xC8 or 0xC9) and enables it (0xC4
+ *   or 0xC5). With 0, disables the source and puts sp_irq_spurious in the
+ *   entry. The other sources keep their settings.
+ *   It does not set the line (NextRegs 0x22 and 0x23) or start the CTC.
+ *   Interrupts can be on: they are off during the call, and then as they were.
+ *   Changes the NextReg selected at port 0x243B.
+ *   Returns 0, or 1 for an entry that is neither (nothing is changed).
+ *   MMU: none. Calls: sp_irq_save, sp_irq_restore, sp_irq_isr (link
+ *   sp_irq_isr.asm, which holds sp_irq_spurious).
+ */
+uint8_t sp_irq_vector_set(uint8_t entry, void (*isr)(void));
 
 /*
  * sp_irq_save - disable interrupts and return the previous state.

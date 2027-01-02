@@ -1,0 +1,7 @@
+iso_bank.c
+iso_world.c
+iso_art.c
+@../../../../src/iso3d/sp_iso_start.lst
+../../../../src/sprite/sp_spr_layers_set.c
+../../../../src/palette/sp_pal_8bit_ramp.c
+@iso_main.lst

@@ -15,6 +15,7 @@ A dot command compiles these files with `-Ddotn`, and may add `-DSP_L2_MMU_SLOT=
 - NextReg 0x70 (Layer 2 control): resolution and palette offset.
 - NextReg 0x12 (Layer 2 active RAM bank): the 16K bank where Layer 2 starts.
 - NextReg 0x18 and 0x1C: the Layer 2 clip window.
+- NextRegs 0x16, 0x17 and 0x71: the Layer 2 scroll.
 - Port 0x123B (Layer 2 control): the display bit, and the Layer 2 memory mapping used by the port method.
 - MMU slot `SP_L2_MMU_SLOT` (NextRegs 0x52-0x55, and 0x56-0x57 in a NEX with `SP_L2_IRQ_ON`), used by the MMU method.
 - The zxnDMA, through `sp_dma_fill`, for `sp_l2_clear` and the per-mode clear functions.
@@ -1405,3 +1406,179 @@ Fills rows `y` to `y + h - 1` of the shadow Layer 2 in 256x192 mode with one byt
 **Calls** `sp_dma_fill`.
 
 **Since** `0.1.0`
+
+## Scroll and the ring
+
+The ring shows a window on a world that is larger than Layer 2, in 256x192 and in 320x256 mode. The world is made of cells of 8x8 pixels. World pixel X, Y is always at X modulo the width and Y modulo the height of Layer 2, so a cell keeps its place while the window moves, and a move draws only the cells that come in.
+
+```c
+typedef void (*sp_l2_ring_cell_t)(uint16_t column, uint16_t row, uint16_t x, uint8_t y);
+
+typedef struct {
+    uint16_t width;
+    uint8_t height;
+    sp_l2_ring_cell_t cell;
+    uint16_t x, y;
+    uint16_t scroll_x;
+    uint8_t scroll_y;
+} sp_l2_ring_t;
+```
+
+- `width`, `height`: the size of the window in pixels, at most 248x184 in 256x192 mode and 312x248 in 320x256 mode.
+- `cell`: the program's function that draws cell `column`, `row` of the world with its top left pixel at Layer 2 `x`, `y`. `x` and `y` are multiples of 8, and the whole cell is inside Layer 2. Layer 2 is not mapped when the ring calls it.
+- `x`, `y`: the world pixel at the top left of the window.
+- `scroll_x`, `scroll_y`: the place of that pixel in Layer 2, for `sp_l2_256_scroll_set` or `sp_l2_320_scroll_set`.
+
+```c
+static sp_l2_ring_t ring;
+
+static void cell(uint16_t column, uint16_t row, uint16_t x, uint8_t y)
+{
+    draw_tile(map_tile(column, row), x, y);     /* the program's own */
+}
+
+ring.width = 240;
+ring.height = 176;
+ring.cell = cell;
+sp_l2_256_ring_start(&ring, x, y);
+
+/* every frame */
+sp_l2_256_ring_move(&ring, x, y);
+
+/* in the frame interrupt */
+sp_l2_256_scroll_set((uint8_t)ring.scroll_x, ring.scroll_y);
+```
+
+The ring functions do not write the scroll registers. They change `scroll_x` and `scroll_y` together, after all the cells are drawn and with interrupts off, so an interrupt shows either the old place or the new one. That is so with `SP_L2_IRQ_ON` too.
+
+The scroll values put the window at the top left of the screen. For a window with its top left at screen `left`, `top`, subtract them, and add the width or the height of Layer 2 when the result is below 0. Set the clip window to the window of the ring, or the cells that wait outside it show.
+
+A cell that comes in goes over one that went out, and the screen can still show the old place at that time. In a move of `n` pixels in X, the cells of the old window stay whole when `width` is at most 249 - `n` in 256x192 mode, and 313 - `n` in 320x256 mode. In Y, `height` is at most 185 - `n` and 249 - `n`. With a larger window or a longer move, draw while the display is outside the window, or the edge shows wrong cells for a part of a frame.
+
+## sp_l2_256_scroll_set
+
+```c
+void sp_l2_256_scroll_set(uint8_t x, uint8_t y);
+```
+
+Sets the scroll of Layer 2 in 256x192 mode: the pixel of Layer 2 at `x`, `y` is shown at the top left of the screen. The picture wraps at its right and bottom edges. The clip window does not move with it. The function does not write NextReg 0x71, which has no effect in this mode.
+
+**Arguments**
+- `x`: 0-255.
+- `y`: 0-191. It is not checked.
+
+**Returns** nothing.
+
+**Changes** NextRegs 0x16 and 0x17 (the Layer 2 scroll).
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_l2_320_scroll_set
+
+```c
+void sp_l2_320_scroll_set(uint16_t x, uint8_t y);
+```
+
+Sets the scroll of Layer 2 in 320x256 mode: the pixel of Layer 2 at `x`, `y` is shown at the top left of the screen. The picture wraps at its right and bottom edges. The clip window does not move with it. X is in two registers, which are written one after the other, so call the function while the display is outside the picture.
+
+**Arguments**
+- `x`: 0-319. It is not checked.
+- `y`: 0-255.
+
+**Returns** nothing.
+
+**Changes** NextRegs 0x16, 0x71 and 0x17 (the Layer 2 scroll).
+
+**Calls** none.
+
+**Since** `0.5.0`
+
+## sp_l2_256_ring_start
+
+```c
+void sp_l2_256_ring_start(sp_l2_ring_t *r, uint16_t x, uint16_t y);
+```
+
+Puts the window at world pixel `x`, `y` and draws every cell that it touches, in 256x192 mode. Call it once before `sp_l2_256_ring_move`, and again when the world's cells, `width`, `height` or `cell` change.
+
+**Arguments**
+- `r`: the ring. The program sets `width` (1-248), `height` (1-184) and `cell` first.
+- `x`, `y`: the world pixel at the top left of the window. `x + width` and `y + height` must not be more than 65536.
+
+The function does not check its arguments.
+
+**Returns** nothing.
+
+**Changes** `r->x`, `r->y`, `r->scroll_x` and `r->scroll_y`, and what `r->cell` changes. No scroll register. The interrupt state is restored.
+
+**Calls** `sp_l2_256_ring_move`. It also calls `r->cell`.
+
+**Since** `0.5.0`
+
+## sp_l2_256_ring_move
+
+```c
+void sp_l2_256_ring_move(sp_l2_ring_t *r, uint16_t x, uint16_t y);
+```
+
+Moves the window to world pixel `x`, `y` in 256x192 mode, and calls `r->cell` once for each cell that the window touches now and did not touch before. The distance can be any, also more than the window. A move inside the same cells draws nothing.
+
+**Arguments**
+- `r`: the ring, as `sp_l2_256_ring_start` or the last move left it.
+- `x`, `y`: the world pixel at the top left of the window. `x + width` and `y + height` must not be more than 65536.
+
+The function does not check its arguments.
+
+**Returns** nothing.
+
+**Changes** `r->x`, `r->y`, `r->scroll_x` and `r->scroll_y`, and what `r->cell` changes. No scroll register. The interrupt state is restored.
+
+**Calls** none of the library. It calls `r->cell`.
+
+**Since** `0.5.0`
+
+## sp_l2_320_ring_start
+
+```c
+void sp_l2_320_ring_start(sp_l2_ring_t *r, uint16_t x, uint16_t y);
+```
+
+Puts the window at world pixel `x`, `y` and draws every cell that it touches, in 320x256 mode. Call it once before `sp_l2_320_ring_move`, and again when the world's cells, `width`, `height` or `cell` change.
+
+**Arguments**
+- `r`: the ring. The program sets `width` (1-312), `height` (1-248) and `cell` first.
+- `x`, `y`: the world pixel at the top left of the window. `x + width` and `y + height` must not be more than 65536.
+
+The function does not check its arguments.
+
+**Returns** nothing.
+
+**Changes** `r->x`, `r->y`, `r->scroll_x` and `r->scroll_y`, and what `r->cell` changes. No scroll register. The interrupt state is restored.
+
+**Calls** `sp_l2_320_ring_move`. It also calls `r->cell`.
+
+**Since** `0.5.0`
+
+## sp_l2_320_ring_move
+
+```c
+void sp_l2_320_ring_move(sp_l2_ring_t *r, uint16_t x, uint16_t y);
+```
+
+Moves the window to world pixel `x`, `y` in 320x256 mode, and calls `r->cell` once for each cell that the window touches now and did not touch before. The distance can be any, also more than the window. A move inside the same cells draws nothing.
+
+**Arguments**
+- `r`: the ring, as `sp_l2_320_ring_start` or the last move left it.
+- `x`, `y`: the world pixel at the top left of the window. `x + width` and `y + height` must not be more than 65536.
+
+The function does not check its arguments.
+
+**Returns** nothing.
+
+**Changes** `r->x`, `r->y`, `r->scroll_x` and `r->scroll_y`, and what `r->cell` changes. No scroll register. The interrupt state is restored.
+
+**Calls** none of the library. It calls `r->cell`.
+
+**Since** `0.5.0`

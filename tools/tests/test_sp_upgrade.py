@@ -132,6 +132,19 @@ class UpgradeTests(unittest.TestCase):
         self.assertIn(sp.AGENTS_COMMANDS_0_4_0, new)
         self.assertEqual(self.upgrade_agents_md(new.replace(sp.AGENTS_COMMANDS_0_4_0, ""), "0.3.0"), new)
 
+    # -- the 0.5.0 step -------------------------------------------------------
+
+    def test_0_5_0_adds_the_command_to_agents_md(self):
+        for text, want in ((sp.AGENTS_COMMANDS_0_4_0 + "\nMine.\n",
+                            sp.AGENTS_COMMANDS_0_4_0 + sp.AGENTS_COMMANDS_0_5_0 + "\nMine.\n"),
+                           (sp.AGENTS_COMMANDS_0_4_0 + "Use sp.py add.\n", sp.AGENTS_COMMANDS_0_4_0 + "Use sp.py add.\n"),
+                           ("# keys\nMy own file.\n", "# keys\nMy own file.\n")):
+            self.make("nex", makefile=sp.makefile_text("keys", "nex", "0.4.0"))
+            self.write("AGENTS.md", text)
+            status, out = self.run_tool("--yes", target="0.5.0")
+            self.assertEqual(status, 0, out)
+            self.assertEqual(self.read("AGENTS.md"), want)
+
     # -- the Makefile ---------------------------------------------------------
 
     def test_unedited_makefile_becomes_the_new_template(self):

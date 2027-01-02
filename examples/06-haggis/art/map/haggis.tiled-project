@@ -1,0 +1,137 @@
+{
+    "automappingRulesFile": "",
+    "commands": [],
+    "extensionsPath": "extensions",
+    "folders": [
+        "."
+    ],
+    "properties": [],
+    "propertyTypes": [
+        {
+            "color": "#ffb06020",
+            "drawFill": true,
+            "id": 1,
+            "members": [
+                {
+                    "name": "speed",
+                    "type": "int",
+                    "value": 22
+                }
+            ],
+            "name": "haggis",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        },
+        {
+            "color": "#ff2060ff",
+            "drawFill": true,
+            "id": 2,
+            "members": [],
+            "name": "loch",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        },
+        {
+            "color": "#ff404040",
+            "drawFill": true,
+            "id": 3,
+            "members": [
+                {
+                    "name": "speed",
+                    "type": "int",
+                    "value": 15
+                }
+            ],
+            "name": "midges",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        },
+        {
+            "color": "#ff20a040",
+            "drawFill": true,
+            "id": 4,
+            "members": [
+                {
+                    "name": "fear",
+                    "type": "int",
+                    "value": 44
+                },
+                {
+                    "name": "reach",
+                    "type": "int",
+                    "value": 22
+                },
+                {
+                    "name": "stay",
+                    "type": "int",
+                    "value": 3
+                },
+                {
+                    "name": "wait",
+                    "type": "int",
+                    "value": 8
+                }
+            ],
+            "name": "nessie",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        },
+        {
+            "color": "#ffffe020",
+            "drawFill": true,
+            "id": 5,
+            "members": [
+                {
+                    "name": "less",
+                    "type": "int",
+                    "value": 5
+                },
+                {
+                    "name": "seconds",
+                    "type": "int",
+                    "value": 75
+                }
+            ],
+            "name": "pen",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        },
+        {
+            "color": "#ffff2020",
+            "drawFill": true,
+            "id": 6,
+            "members": [
+                {
+                    "name": "hear",
+                    "type": "int",
+                    "value": 60
+                },
+                {
+                    "name": "slow",
+                    "type": "int",
+                    "value": 12
+                },
+                {
+                    "name": "speed",
+                    "type": "int",
+                    "value": 36
+                }
+            ],
+            "name": "piper",
+            "type": "class",
+            "useAs": [
+                "object"
+            ]
+        }
+    ]
+}

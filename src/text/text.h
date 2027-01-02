@@ -1,6 +1,7 @@
 /*
- * text: string helpers for wrapping, NextZXOS messages, number parsing
- * and checksums. Plain C with no hardware access.
+ * text: string helpers for wrapping, NextZXOS messages, numbers as digits,
+ * number parsing and checksums. No hardware access. sp_bcd_add is assembly,
+ * and the others are plain C.
  *
  * No function here changes an MMU slot or calls another library function.
  *
@@ -54,6 +55,47 @@ uint16_t sp_txt_bit7_len(const char *str);
  * Calls: none.
  */
 bool sp_parse_u16(const char *str, uint16_t *out);
+
+/*
+ * sp_u16_digits: write a number as decimal digits, aligned to the right in
+ * width characters, with pad in front. No 0 byte goes at the end. It does not
+ * divide.
+ *   to:    room for width characters.
+ *   value: the number.
+ *   width: 0 to 255. 0 writes nothing.
+ *   pad:   the character in front of the digits, for example ' ' or '0'.
+ * Returns the digits that the number has, 1 to 5. When that is more than
+ * width, only the last width digits are written.
+ * Changes: nothing. MMU: none.
+ * Calls: none.
+ */
+uint8_t sp_u16_digits(char *to, uint16_t value, uint8_t width, char pad);
+
+/*
+ * sp_bcd_add: add a packed BCD number to another: to = to + add. Each byte
+ * holds two decimal digits, and the lowest byte comes first. A carry out of
+ * the last byte is lost, so 99 99 + 01 00 is 00 00.
+ *   to, add: bytes bytes each, every half byte 0 to 9. Not checked. They can
+ *            be the same number, which doubles it.
+ *   bytes:   1 to 255, or 0 for 256.
+ * Changes: nothing else. Keeps IX and IY. MMU: none.
+ * Calls: none.
+ */
+void sp_bcd_add(uint8_t *to, const uint8_t *add, uint8_t bytes) __preserves_regs(iyl,iyh) __z88dk_callee;
+
+/*
+ * sp_bcd_digits: write a packed BCD number, lowest byte first, as 2 * bytes
+ * characters: pad for each 0 in front, then the digits. The number 0 is one
+ * '0' after the pads. No 0 byte goes at the end.
+ *   to:    room for 2 * bytes characters.
+ *   bcd:   the number, every half byte 0 to 9. Not checked.
+ *   bytes: 1 to 127. Not checked; 0 writes nothing and returns 0.
+ *   pad:   the character for each 0 in front, for example ' ' or '0'.
+ * Returns the digits that the number has, at least 1.
+ * Changes: nothing. MMU: none.
+ * Calls: none.
+ */
+uint8_t sp_bcd_digits(char *to, const uint8_t *bcd, uint8_t bytes, char pad);
 
 /*
  * sp_sum8: the sum of len bytes, modulo 256.

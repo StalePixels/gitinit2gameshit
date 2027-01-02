@@ -31,8 +31,8 @@
  *
  * Checks: each function that takes first and count checks the range once,
  * before any entry, and returns SP_PAL_EINVAL for first + count > 256.
- * palette uses bits 6:4 only. Colour bytes are written as they are, and
- * src and dst are not checked.
+ * palette uses bits 6:4 only. Colour bytes are written as they are, except
+ * for the levels that sp_pal_9bit_fade changes. src and dst are not checked.
  *
  * All functions leave NextReg 0x40 (the palette index) changed. None
  * changes an MMU slot or calls another library function.
@@ -69,6 +69,22 @@ uint8_t sp_pal_8bit_load(uint8_t palette, uint8_t first, const uint8_t *src, uin
  * Changes: NextReg 0x40. MMU: none. Calls: none.
  */
 uint8_t sp_pal_9bit_load(uint8_t palette, uint8_t first, const uint8_t *src, uint8_t count);
+
+/*
+ * sp_pal_9bit_fade
+ * Writes count 9-bit colours from src to the palette, from index first, with
+ * R, G and B each times level / 8, rounded to the nearest (a half goes up).
+ * Level 0 is black and level 8 writes the colours as they are. Bits 7:1 of
+ * the 2nd byte, with the priority bit, stay.
+ * An entry with a 1st byte equal to the global transparent colour (NextReg
+ * 0x14) is written as it is, except in a sprite palette. Another colour can become the
+ * transparent one on its way to black: docs/palette.md says when.
+ * level: 0-8. Not checked: a higher level writes wrong colours.
+ * Returns SP_PAL_OK, or SP_PAL_EINVAL (nothing written) if
+ * first + count > 256.
+ * Changes: NextReg 0x40. MMU: none. Calls: none.
+ */
+uint8_t sp_pal_9bit_fade(uint8_t palette, uint8_t first, const uint8_t *src, uint8_t count, uint8_t level);
 
 /*
  * sp_pal_8bit_fill

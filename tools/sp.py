@@ -488,6 +488,10 @@ class Project:
             out.append("\t\t--codeseg%s --constseg%s \\\n" % (sec, sec))
             out.append("\t\t--dataseg%s --bssseg%s \\\n" % (sec, sec))
             out.append("\t\t$(SP_SRCS_%s) -o$@\n" % n)
+        for n, _ in self.banks:
+            rules = os.path.join("src", n, n + ".mk")
+            if os.path.isfile(os.path.join(self.root, rules)):
+                out.append("\n# The bank's own rules, for files that make writes.\ninclude %s\n" % rules)
         return "".join(out)
 
     def list_path(self, lname):
@@ -863,6 +867,11 @@ AGENTS_COMMANDS_0_4_0 = """- `sp.py say "TEXT"` changes English into the symbols
   `speech` folder speaks (`docs/speech.md`).
 """
 
+# The same for the command of 0.5.0.
+AGENTS_COMMANDS_0_5_0 = """- `sp.py add --iso3d` adds the isometric engine and a small start for it
+  (`docs/iso3d.md`).
+"""
+
 AGENTS_MD = """# {name}
 
 A {kind} for the ZX Spectrum Next, written in C for z88dk with zsdcc. It uses
@@ -943,6 +952,9 @@ def makefile_text(name, build_type, version=None):
                (("--dotn",), {"action": "store_true", "help": "build a dot command instead of a NEX"}),
                (("--empty",), {"action": "store_true",
                                "help": "an empty main() and no library files, instead of the first program"}),
+               (("--iso3d",), {"action": "store_true",
+                               "help": "an isometric room with a walker, instead of the first program (docs/iso3d.md)"}),
+               (("--scroll",), {"action": "store_true", "help": "with --iso3d: a map that scrolls, instead of the room"}),
                (("--lib-path",), {"metavar": "PATH",
                                    "help": "use this framework checkout instead of adding the framework as a git submodule"}),
                (("--no-git",), {"action": "store_true",
@@ -951,6 +963,10 @@ def cmd_new(args, out):
     build_type = "dotn" if args.dotn else "nex"
     name = os.path.basename(os.path.normpath(args.name))
     check_project_name(name, build_type)
+    if args.scroll and not args.iso3d:
+        raise SpError("--scroll goes with --iso3d")
+    if args.iso3d and (args.dotn or args.empty):
+        raise SpError("--iso3d makes a NEX with a program: it does not go with --dotn or --empty")
     root = os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(args.name))), name)
     if os.path.exists(os.path.join(root, BANKS_MK)):
         raise SpError("%s is already a project (it has %s). Nothing was changed." % (root, BANKS_MK))
@@ -992,7 +1008,7 @@ def cmd_new(args, out):
         "Makefile": makefile_text(name, build_type),
         "zpragma.inc": ZPRAGMA_NEX if build_type == "nex" else ZPRAGMA_DOTN,
         "AGENTS.md": AGENTS_MD.format(name=name, lib=lib, output=output,
-                                      commands=AGENTS_COMMANDS_0_3_0 + AGENTS_COMMANDS_0_4_0,
+                                      commands=AGENTS_COMMANDS_0_3_0 + AGENTS_COMMANDS_0_4_0 + AGENTS_COMMANDS_0_5_0,
                                       kind="NEX program" if build_type == "nex" else "dot command"),
         os.path.join("src", "main.c"): (MAIN_C_EMPTY_NEX if build_type == "nex" else MAIN_C_EMPTY_DOTN).format(name=name)
         if args.empty else MAIN_C.format(
@@ -1002,19 +1018,217 @@ def cmd_new(args, out):
             ending=MAIN_END_NEX if build_type == "nex" else MAIN_END_DOTN),
         MAIN_LST: "main.c\n",
     }
+    if args.iso3d:
+        with open(os.path.join(TOOLS_DIR, "iso3d", "both", "main.c")) as f:
+            files[os.path.join("src", "main.c")] = f.read().replace("{name}", name)
     if not args.no_git:
         files[".gitignore"] = GITIGNORE
     for rel, text in files.items():
         write_file(os.path.join(root, rel), text)
     project.save()
 
-    for f in ([] if args.empty else MAIN_LIBS[build_type]):
+    if args.iso3d:
+        add_iso3d(project, fw, args.scroll, ISO3D_BANK, ISO3D_LAYER2, ISO3D_DATA, not args.no_git, out)
+    for f in ([] if args.empty or args.iso3d else MAIN_LIBS[build_type]):
         add_library(project, fw, f, "main", out, quiet_warnings=True)
 
     out.append("Made %s project %s in %s" % ("NEX" if build_type == "nex" else "dot command", name, root))
     out.append("Framework: %s%s" % (lib, " (copy)" if args.no_git and not args.lib_path
                                      else "" if args.lib_path else " (git submodule)"))
     out.append("Next: cd %s && make" % args.name)
+
+
+# ---------------------------------------------------------------------------
+# The isometric start: tools/iso3d has its files
+# ---------------------------------------------------------------------------
+
+ISO3D_NAME = "iso"              # the bank, and its folder in src/
+ISO3D_ART, ISO3D_MAP = "isoart", "isomap"       # the pages of the pictures and of the map
+ISO3D_BANK = 19                 # 16K bank of the code
+ISO3D_LAYER2_A = 9              # 16K bank, with the two after it: where a NEX starts with Layer 2
+ISO3D_LAYER2 = 16               # the same for the second Layer 2 picture
+ISO3D_DATA = 24                 # 8K page of the tables. The pictures and the map have the two after it
+
+ISO3D_LINES = """Add these lines to your main program. The handler is for a program that has none:
+in your own handler, call sp_clock_frame() and sp_iso_show() once in each frame.
+
+    #include "iso/iso.h"
+
+    sp_clock_start(iso_interrupt);
+    iso_start();
+    for (;;)
+        iso_frame();
+"""
+
+
+def iso3d_files(project, fw, scroll, bank, layer2, data, git):
+    """Project-relative path -> bytes, for every file of the isometric start. In the text
+    files of tools/iso3d, {word} stands for what is in `words`."""
+    name = os.path.basename(project.root)
+    folder = os.path.join("src", ISO3D_NAME)
+    words = {"name": name, "bank": bank, "layer2_a": ISO3D_LAYER2_A, "layer2_b": layer2,
+             "work": data, "art": data + 1, "map": data + 2,
+             "lib": os.path.relpath(fw.root, os.path.join(project.root, folder)),
+             "follow": "void iso_follow(void);                  /* the window goes to the walker */\n" if scroll else "",
+             "follow_call": "    iso_follow();\n" if scroll else "",
+             "index": " --index" if scroll else "", "idx_target": " build/map/%.idx" if scroll else ""}
+    files = {}
+
+    def take(part, file, to):
+        with open(os.path.join(TOOLS_DIR, "iso3d", part, file), "rb") as f:
+            data = f.read()
+        if not file.endswith(".png"):
+            for word, value in words.items():
+                data = data.replace(b"{%s}" % word.encode(), str(value).encode())
+        files[to] = data
+
+    for part in ("both", "scroll" if scroll else "fixed"):
+        for file in sorted(os.listdir(os.path.join(TOOLS_DIR, "iso3d", part))):
+            if file.startswith("iso"):
+                take(part, file, os.path.join(folder, file))
+    take("scroll" if scroll else "fixed", "world.tmx", os.path.join("art", "map", "world.tmx"))
+    for file in ("blocks.tsx", "blocks.png"):
+        take("art", file, os.path.join("art", "map", file))
+    take("art", "NAME.tiled-project", os.path.join("art", "map", name + ".tiled-project"))
+    take("art", "walker.png", os.path.join("art", "walker.png"))
+    if git:
+        files[os.path.join("art", "map", ".gitignore")] = b"*.tiled-session\n"
+    for lname, page, assets in (
+            (ISO3D_ART, data + 1, (("iso_blocks_pixels", "build/art/blocks.spr"), ("iso_walker_pixels", "build/art/walker.spr"),
+                                   ("iso_walker_colours", "build/art/walker.nxp"))),
+            (ISO3D_MAP, data + 2, (("iso_map_blocks", "build/map/world.blk"),)
+             + ((("iso_map_index", "build/map/world.idx"),) if scroll else ()))):
+        section = "BANK_%d_%s" % (page >> 1, "H" if page & 1 else "L")
+        for symbol, file in assets:
+            files[os.path.join("src", lname, "asset_%s.asm" % symbol)] = ASSET_ASM_NO_SIZE.format(
+                file=file, symbol=symbol, lname=lname, section=section, binary="../../" + file).encode()
+        files[os.path.join("src", lname, lname + ".lst")] = \
+            "".join("asset_%s.asm\n" % symbol for symbol, _ in assets).encode()
+    return files
+
+
+def iso3d_check(project, fw, files, bank, layer2, data):
+    """Raises SpError when the isometric start cannot go in the project."""
+    if project.type != "nex":
+        raise SpError("iso3d works in a NEX only, and this project is a dot command. Nothing was changed.")
+    if "sp_iso_start" not in fw.files:
+        raise SpError("the framework at %s has no iso3d folder: it is older than this sp.py. Nothing was changed." % fw.root)
+    placed = project.placed(fw)
+    there = sorted(f for f in placed if f.startswith("sp_iso_"))
+    if there:
+        raise SpError("the isometric engine is already in this project (%s is in %s). Nothing was changed."
+                      % (there[0], placed[there[0]]))
+
+    # banks.mk does not have the RAM of the Layer 2 pictures and of the tables.
+    plan = [("the engine's code (--bank)", range(bank * 2, bank * 2 + 2)),
+            ("the first Layer 2 picture", range(ISO3D_LAYER2_A * 2, ISO3D_LAYER2_A * 2 + 6)),
+            ("the second Layer 2 picture (--layer2)", range(layer2 * 2, layer2 * 2 + 6)),
+            ("the tables, the pictures and the map (--data)", range(data, data + 3))]
+    used = {p: "bank %s" % n for n, b in project.banks for p in (b * 2, b * 2 + 1)}
+    used.update({p: "page %s" % n for n, p in project.pages})
+    for what, pages in plan:
+        for p in pages:
+            problem = page_number_problem(project.type, p)
+            if problem:
+                raise SpError("%s: %s. Nothing was changed." % (what, problem))
+            if p in used:
+                raise SpError("page %d is for %s, and %s has it. Nothing was changed." % (p, what, used[p]))
+            used[p] = what
+
+    for name, number, page in ((ISO3D_NAME, bank, False), (ISO3D_ART, data + 1, True), (ISO3D_MAP, data + 2, True)):
+        check_bank_folder(fw, name)
+        try:
+            check_bank_free(project, name, number, page)
+        except SpError as e:
+            raise SpError("%s. Nothing was changed." % e)
+        if os.path.exists(os.path.join(project.root, "src", name)):
+            raise SpError("src/%s exists. The isometric files go in a new folder of that name. Nothing was changed." % name)
+    for rel in files:
+        if os.path.exists(os.path.join(project.root, rel)):
+            raise SpError("%s exists. Nothing was changed." % rel)
+
+    by_path = {os.path.realpath(p): n for n, p in fw.files.items()}
+    folder = os.path.join(project.root, "src", ISO3D_NAME)
+    elsewhere = []
+    for name in (ISO3D_NAME + ".lst", ISO3D_NAME + "_main.lst"):
+        for e in files[os.path.join("src", ISO3D_NAME, name)].decode().split():
+            path = os.path.normpath(os.path.join(folder, e.lstrip("@")))
+            if os.path.dirname(path) == folder:
+                continue
+            for f in (lst_expand(path)[0] if e.startswith("@") else [path]):
+                function = by_path.get(os.path.realpath(f))
+                if placed.get(function, "main") != "main" and function not in elsewhere:
+                    elsewhere.append(function)
+    if elsewhere:
+        raise SpError("the isometric engine needs %s. Code in bank %s cannot call into another bank. "
+                      "Put %s in main memory instead (move its line to %s). Nothing was changed."
+                      % (", ".join("%s, which is in %s" % (f, placed[f]) for f in elsewhere), ISO3D_NAME,
+                         "it" if len(elsewhere) == 1 else "each", MAIN_LST))
+
+
+def add_iso3d(project, fw, scroll, bank, layer2, data, git, out):
+    """Adds the isometric start to a project: its bank and pages, its lists, its source files and its art."""
+    files = iso3d_files(project, fw, scroll, bank, layer2, data, git)
+    iso3d_check(project, fw, files, bank, layer2, data)
+    for rel, content in files.items():
+        path = os.path.join(project.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(content)
+    project.banks.append((ISO3D_NAME, bank))
+    project.pages += [(ISO3D_ART, data + 1), (ISO3D_MAP, data + 2)]
+    project.save()
+    out.append("Added the isometric engine, with %s: src/%s, src/%s, src/%s and art/map"
+               % ("a map that scrolls" if scroll else "a room", ISO3D_NAME, ISO3D_ART, ISO3D_MAP))
+    out.append("RAM: 16K bank %d code; 16K banks %d to %d and %d to %d Layer 2; 8K pages %d tables, %d pictures, "
+               "%d map (src/%s/iso_pages.h)" % (bank, ISO3D_LAYER2_A, ISO3D_LAYER2_A + 2, layer2, layer2 + 2,
+                                                data, data + 1, data + 2, ISO3D_NAME))
+
+
+@command("add", help="add the isometric engine and a small start for it to this project (docs/iso3d.md)",
+         args=[(("--iso3d",), {"action": "store_true", "required": True, "help": "the isometric engine"}),
+               (("--scroll",), {"action": "store_true", "help": "start with a map that scrolls, instead of a room"}),
+               (("--bank",), {"type": int, "default": ISO3D_BANK, "metavar": "N",
+                              "help": "16K bank for the code; default %d" % ISO3D_BANK}),
+               (("--layer2",), {"type": int, "default": ISO3D_LAYER2, "metavar": "N",
+                                "help": "first of three 16K banks for the second Layer 2 picture; default %d" % ISO3D_LAYER2}),
+               (("--data",), {"type": int, "default": ISO3D_DATA, "metavar": "PAGE",
+                              "help": "first of three 8K pages for the tables, the pictures and the map; default %d" % ISO3D_DATA})])
+def cmd_add(args, out):
+    project = Project.find(args.directory or ".")
+    add_iso3d(project, project.framework(), args.scroll, args.bank, args.layer2, args.data, True, out)
+    out.append("banks.mk has the bank and the pages. No other file of the project is changed.")
+    out.extend(("\n" + ISO3D_LINES).splitlines())
+
+
+def check_bank_folder(fw, name):
+    if os.path.isdir(os.path.join(fw.root, "src", name)):
+        raise SpError("bank name %r is also a framework folder (src/%s). src/main.c includes the framework "
+                      "header as \"%s/%s.h\", and a file src/%s/%s.h in this project would be found first. "
+                      "Choose another name." % (name, name, name, name, name, name))
+
+
+def check_bank_free(project, name, num, page):
+    """Raises SpError when the project cannot have a new bank, or page, of this name and number."""
+    for n, b in project.banks:
+        if n == name:
+            raise SpError("a bank named %s already exists, with number %d" % (name, b))
+        if page and b == num >> 1:
+            raise SpError("page %d is half of bank %d, which is already used by bank %s" % (num, b, n))
+        if not page and b == num:
+            raise SpError("bank %d is already used by bank %s" % (b, n))
+    for n, p in project.pages:
+        if n == name:
+            raise SpError("a page named %s already exists, with number %d" % (name, p))
+        if (page and p == num) or (not page and p >> 1 == num):
+            raise SpError("page %d%s is already used by page %s"
+                          % (p, "" if page else " (half of bank %d)" % num, n))
+    problem = (page_number_problem if page else bank_number_problem)(project.type, num)
+    if problem:
+        raise SpError(problem)
+    if os.path.exists(os.path.join(project.root, "src", name)) and \
+            not os.path.isfile(os.path.join(project.root, project.bank_lst(name))):
+        raise SpError("src/%s exists but has no %s.lst; it is not a bank. Choose another name." % (name, name))
 
 
 @command("bank", "add", help="make a 16K CODE bank, or with --page an 8K CODE page, and add it to banks.mk",
@@ -1027,10 +1241,7 @@ def cmd_bank_add(args, out):
     name = args.name
     check_bank_name(name)
     fw = project.framework()
-    if os.path.isdir(os.path.join(fw.root, "src", name)):
-        raise SpError("bank name %r is also a framework folder (src/%s). src/main.c includes the framework "
-                      "header as \"%s/%s.h\", and a file src/%s/%s.h in this project would be found first. "
-                      "Choose another name." % (name, name, name, name, name, name))
+    check_bank_folder(fw, name)
     if not args.number.isdigit():
         raise SpError("bank number %r is not a number" % args.number)
     num = int(args.number)
@@ -1041,25 +1252,7 @@ def cmd_bank_add(args, out):
             ensure_bank_files(project, name)
             out.append("%s %s (%d) already exists. Nothing to do." % (kind.capitalize(), name, num))
             return
-    for n, b in project.banks:
-        if n == name:
-            raise SpError("a bank named %s already exists, with number %d" % (name, b))
-        if args.page and b == num >> 1:
-            raise SpError("page %d is half of bank %d, which is already used by bank %s" % (num, b, n))
-        if not args.page and b == num:
-            raise SpError("bank %d is already used by bank %s" % (b, n))
-    for n, p in project.pages:
-        if n == name:
-            raise SpError("a page named %s already exists, with number %d" % (name, p))
-        if (args.page and p == num) or (not args.page and p >> 1 == num):
-            raise SpError("page %d%s is already used by page %s"
-                          % (p, "" if args.page else " (half of bank %d)" % num, n))
-    problem = (page_number_problem if args.page else bank_number_problem)(project.type, num)
-    if problem:
-        raise SpError(problem)
-    if os.path.exists(os.path.join(project.root, "src", name)) and \
-            not os.path.isfile(os.path.join(project.root, project.bank_lst(name))):
-        raise SpError("src/%s exists but has no %s.lst; it is not a bank. Choose another name." % (name, name))
+    check_bank_free(project, name, num, args.page)
     ensure_bank_files(project, name)
     mine.append((name, num))
     project.save()

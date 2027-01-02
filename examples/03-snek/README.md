@@ -6,7 +6,7 @@ The tutorial [docs/tutorials/03-snek.md](../../docs/tutorials/03-snek.md) walks 
 
 ![Snek on the 80x32 tilemap](screenshot-display.png)
 
-The picture is `screenshot-display.png`. `screenshot.png` is the same screen as the machine draws it, 720x288, where each pixel is twice as tall as it is wide.
+The picture is `screenshot-display.png`. `screenshot.png` is the same screen as the emulator writes it, 720x288, at half the height.
 
 ## What it does
 

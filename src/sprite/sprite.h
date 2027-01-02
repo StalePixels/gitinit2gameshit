@@ -217,4 +217,98 @@ int8_t sp_spr_tween(uint8_t slot, uint8_t pattern, uint8_t flags, uint8_t ext,
                     int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint8_t step,
                     sp_spr_tween_fn_t each, void *user);
 
+/*
+ * A list of sprites: the program adds every sprite of a picture to it, and
+ * sp_spr_list_send writes the whole list to the hardware.
+ *   count: the sprites in the list. bytes: five attribute bytes for each.
+ */
+#define SP_SPR_LIST_MAX 128
+typedef struct {
+    uint8_t count;
+    uint8_t bytes[SP_SPR_LIST_MAX * 5];
+} sp_spr_list_t;
+
+/*
+ * sp_spr_list_clear - empty the list.
+ *   MMU: none. Calls: none.
+ */
+void sp_spr_list_clear(sp_spr_list_t *l);
+
+/*
+ * sp_spr_list_add - add an anchor sprite in the 5-byte form to the end of
+ * the list. The first sprite of the list gets slot 0.
+ *   x, y, pattern, flags, ext: as for sp_spr_attr5_set.
+ *   Returns 0, or -1 when the list is full or an argument is out of range
+ *   (the list stays as it was).
+ *   MMU: none. Calls: none.
+ */
+int8_t sp_spr_list_add(sp_spr_list_t *l, uint16_t x, uint16_t y, uint8_t pattern, uint8_t flags, uint8_t ext) __preserves_regs(iyl,iyh) __z88dk_callee;
+
+/*
+ * sp_spr_list_send - write the list to slots 0 and up, and hide the slots
+ * that the last send used and this one does not.
+ *   An interrupt handler can call it when it links in main memory. It must
+ *   not interrupt a pattern upload or another write of sprite attributes:
+ *   both use port 0x303B.
+ *   Changes ports 0x303B (slot and pattern upload address) and 0x57.
+ *   MMU: none. Calls: none.
+ */
+void sp_spr_list_send(const sp_spr_list_t *l) __preserves_regs(iyl,iyh) __z88dk_fastcall;
+
+/*
+ * A cache of patterns, for a program with more tiles (16x16 pictures) than
+ * pattern RAM holds. It decides which pattern holds which tile. A pattern
+ * that this picture or the one before uses is never replaced. The program
+ * uploads the tiles.
+ *   fresh: after sp_spr_cache_get, 1 when the program must upload the tile.
+ *   The other fields belong to the functions.
+ */
+#define SP_SPR_NONE 0xFF
+typedef struct {
+    uint8_t fresh;
+    uint8_t now;            /* number of this picture, 2 to 255 */
+    uint16_t tiles;
+    uint8_t *place;         /* of each tile: its pattern, or SP_SPR_NONE */
+    uint8_t used[128];      /* of each pattern: the last picture that used it */
+    uint16_t tile_at[128];  /* of each pattern: its tile, or 0xFFFF */
+    uint8_t hand;           /* where the next search starts */
+    uint8_t first, count;   /* the patterns of the cache */
+} sp_spr_cache_t;
+
+/*
+ * sp_spr_cache_init - empty the cache and give it its patterns.
+ *   place: one byte for each tile, mapped whenever a cache function runs.
+ *   tiles: number of tiles, 0 to 65535. Tiles are numbered from 0.
+ *   first, count: the patterns that the cache may use, as 8-bit patterns
+ *                 (0 to 63) or 4-bit patterns (0 to 127). A range past
+ *                 pattern 127 stops at 127.
+ *   MMU: none. Calls: none.
+ */
+void sp_spr_cache_init(sp_spr_cache_t *c, uint8_t *place, uint16_t tiles, uint8_t first, uint8_t count);
+
+/*
+ * sp_spr_cache_next - start the next picture. The picture before this one
+ * must be on the display, or its patterns can be replaced while they show.
+ *   MMU: none. Calls: none.
+ */
+void sp_spr_cache_next(sp_spr_cache_t *c);
+
+/*
+ * sp_spr_cache_get - the pattern for a tile, for use in this picture.
+ *   Returns the pattern, or SP_SPR_NONE when this picture and the one before
+ *   use every pattern, or when tile is not below the number of tiles.
+ *   Sets c->fresh to 1 when the tile is new in that pattern: the program
+ *   must upload it before the picture shows. Otherwise c->fresh is 0.
+ *   MMU: none. Calls: none.
+ */
+uint8_t sp_spr_cache_get(sp_spr_cache_t *c, uint16_t tile) __preserves_regs(iyl,iyh) __z88dk_callee;
+
+/*
+ * sp_spr_4bpp_pack - make a 4-bit pattern from 16x16 pixels of one byte
+ * each: the low 4 bits of every pixel, the first pixel in bits 7:4.
+ *   dst: 128 bytes. stride: bytes from one row of src to the next.
+ *   MMU: none. Calls: none.
+ */
+void sp_spr_4bpp_pack(uint8_t *dst, const uint8_t *src, uint16_t stride);
+
 #endif

@@ -2,8 +2,8 @@
 """sp_gfx.py: converts images into ZX Spectrum Next data files.
 
 It writes Layer 2 images, sprite patterns, tile definitions and tilemaps,
-palettes, ULA screens and 1-bit fonts, in the byte layouts that the
-framework's functions load. Read docs/gfx.md for every command and layout.
+palettes, ULA screens, 1-bit fonts and block maps for iso3d, in the byte
+layouts that the framework's functions load. Read docs/gfx.md for every command and layout.
 
 Python 3.9 or later, standard library only. The PNG and BMP readers are here.
 
@@ -12,7 +12,10 @@ Use it as "sp.py gfx COMMAND ..." or run it on its own:
 """
 
 import argparse
+import json
+import math
 import os
+import re
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -1203,6 +1206,50 @@ TMX_FLAGS = {
 }
 
 
+def read_tmx(path):
+    """(file name, <map> element) of a .tmx file."""
+    name = os.path.basename(path)
+    return name, _read_xml(path, name, "map", "a .tmx tile map")
+
+
+def _read_xml(path, name, tag, what):
+    try:
+        root = ET.fromstring(_read(path))
+    except ET.ParseError as e:
+        raise GfxError("%s is not a valid XML file: %s" % (name, e))
+    if root.tag != tag:
+        raise GfxError("%s is not %s (its top element is <%s>, not <%s>)" % (name, what, root.tag, tag))
+    return root
+
+
+def tmx_cells(name, layer):
+    """(width, height, cell values row by row) of a <layer>. Only CSV data of a fixed size."""
+    label = "%s: layer %r" % (name, layer.get("name", ""))
+    w, h = xml_int(layer, "width", label), xml_int(layer, "height", label)
+    dnode = layer.find("data")
+    if dnode is None or dnode.get("encoding") != "csv" or dnode.find("chunk") is not None:
+        raise GfxError("%s: the layer data is not CSV. Save the map with the tile layer format CSV, "
+                       "and with a fixed size (not infinite)" % label)
+    try:
+        cells = [int(v) for v in (dnode.text or "").replace("\n", "").split(",") if v.strip()]
+    except ValueError:
+        raise GfxError("%s: the CSV layer data has a value that is not a number" % label)
+    if len(cells) != w * h:
+        raise GfxError("%s: the layer is %dx%d but has %d cells" % (label, w, h, len(cells)))
+    return w, h, cells
+
+
+def xml_int(node, key, label, default=None):
+    """A whole number from an attribute. Without a default, the attribute must be there."""
+    text = node.get(key)
+    if text is None and default is not None:
+        return default
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        raise GfxError("%s: %s is %r, not a whole number" % (label, key, text))
+
+
 @command("tilemap", "write a tilemap (.nxm) from a .tmx tile map (XML, CSV tile layer)", [
     A("tmx", metavar="FILE.tmx", help=".tmx tile map; the first tile layer is converted, in CSV format"),
     A("--blank", type=_int_range(0, 511), default=0, metavar="N", help="tile number for empty cells (default 0)"),
@@ -1210,14 +1257,7 @@ TMX_FLAGS = {
     A("--out", metavar="FILE", help="output file (default: FILE with .nxm)"),
 ])
 def cmd_tilemap(args, out):
-    data = _read(args.tmx)
-    name = os.path.basename(args.tmx)
-    try:
-        root = ET.fromstring(data)
-    except ET.ParseError as e:
-        raise GfxError("%s is not a valid XML file: %s" % (name, e))
-    if root.tag != "map":
-        raise GfxError("%s is not a .tmx tile map (its top element is <%s>, not <map>)" % (name, root.tag))
+    name, root = read_tmx(args.tmx)
     firsts = [int(ts.get("firstgid", "1")) for ts in root.findall("tileset")]
     first = min(firsts) if firsts else 1
     if len(firsts) > 1:
@@ -1227,18 +1267,7 @@ def cmd_tilemap(args, out):
         raise GfxError("%s has no tile layer" % name)
     if len(layers) > 1:
         out.append("note: %d tile layers; only the first, %r, is converted" % (len(layers), layers[0].get("name")))
-    layer = layers[0]
-    w, h = int(layer.get("width")), int(layer.get("height"))
-    dnode = layer.find("data")
-    if dnode is None or dnode.get("encoding") != "csv" or dnode.find("chunk") is not None:
-        raise GfxError("%s: the layer data is not CSV. Save the map with the tile layer format CSV, "
-                       "and with a fixed size (not infinite)" % name)
-    try:
-        cells = [int(v) for v in (dnode.text or "").replace("\n", "").split(",") if v.strip()]
-    except ValueError:
-        raise GfxError("%s: the CSV layer data has a value that is not a number" % name)
-    if len(cells) != w * h:
-        raise GfxError("%s: the layer is %dx%d but has %d cells" % (name, w, h, len(cells)))
+    w, h, cells = tmx_cells(name, layers[0])
     tmap = bytearray()
     for k, v in enumerate(cells):
         flags = TMX_FLAGS[v & (TMX_H | TMX_V | TMX_D)]
@@ -1264,6 +1293,323 @@ def cmd_tilemap(args, out):
     path = args.out or beside(args.tmx, ".nxm")
     check_not_input([path], [args.tmx])
     write_file(path, bytes(tmap), out, "map %dx%d, %d-byte entries, row by row" % (w, h, args.map_entry))
+
+
+# A block of iso3d, sp_iso_block_t: int16_t x, y, z; uint8_t pic, flags. Low bytes first.
+ISO_BLOCK = struct.Struct("<hhhBB")
+ISO_MIRROR, ISO_FLOOR = 0x01, 0x02       # SP_ISO_MIRROR, SP_ISO_FLOOR
+ISO_MAX_BLOCKS = 65535                   # uint16_t
+TMX_ANY_FLAG = 0xF0000000
+
+
+def _depth(text):
+    try:
+        d = tuple(int(v) for v in text.split(","))
+    except ValueError:
+        d = ()
+    if len(d) != 3 or any(not -128 <= v <= 127 for v in d):
+        raise argparse.ArgumentTypeError("%r is not a depth; write DX,DY,DZ, each -128 to 127" % text)
+    return d
+
+
+def _c_name(text, label):
+    name = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_").upper()
+    if not name:
+        raise GfxError("%s: the name %r has no letter or digit for a C name" % (label, text))
+    return name
+
+
+def _int16(v, label, what):
+    if not -32768 <= v <= 32767:
+        raise GfxError("%s: %s is %d; the world holds -32768 to 32767" % (label, what, v))
+    return v
+
+
+def _iso_tiles(tmx, name, root, inputs):
+    """The cell values that a tileset of the map has. Adds the .tsx files that it reads to `inputs`."""
+    tiles = set()
+    for ts in root.findall("tileset"):
+        label = "%s: tileset" % name
+        first = xml_int(ts, "firstgid", label)
+        source = ts.get("source")
+        if source:
+            path = os.path.join(os.path.dirname(tmx), source)
+            inputs.append(path)
+            label = os.path.basename(path)
+            ts = _read_xml(path, label, "tileset", "a .tsx tileset")
+        if ts.find("image") is not None:
+            tiles.update(range(first, first + xml_int(ts, "tilecount", label)))
+        else:                            # a collection of images numbers its tiles one by one
+            tiles.update(first + xml_int(t, "id", label) for t in ts.findall("tile"))
+    if not tiles:
+        raise GfxError("%s has no tileset with tiles" % name)
+    return tiles
+
+
+def _property(node, name):
+    for p in node.findall("properties/property"):
+        if p.get("name") == name:
+            return p
+    return None
+
+
+def _iso_z(layer, place, step, label):
+    p = _property(layer, "z")
+    if p is None:
+        return _int16(place * step, label, "z")
+    return _int16(xml_int(p, "value", "%s: property z" % label), label, "z")
+
+
+def _bool(text, label):
+    if text not in ("true", "false"):
+        raise GfxError("%s is %r, not true or false" % (label, text))
+    return text == "true"
+
+
+def read_tiled_project(path):
+    """(file name, {name: class for objects}, {name: enum}) of a .tiled-project file, as its JSON objects."""
+    name = os.path.basename(path)
+    try:
+        types = json.loads(_read(path).decode("utf-8")).get("propertyTypes", [])
+        classes = {t["name"]: t for t in types if t.get("type") == "class" and "object" in t.get("useAs", ())}
+        enums = {t["name"]: t for t in types if t.get("type", "enum") == "enum"}
+    except (ValueError, AttributeError, KeyError, TypeError) as e:
+        raise GfxError("%s is not a .tiled-project file: %s" % (name, e))
+    return name, classes, enums
+
+
+def _enum_number(value, enum, label):
+    """The number of an enum's value: its place in the list from 0, or the sum of the bits of its flags."""
+    values, flags = enum.get("values", []), enum.get("valuesAsFlags", False)
+    top = (1 << len(values)) - 1 if flags else len(values) - 1
+    text = str(value)
+    if re.fullmatch(r"\d+", text) and text not in values:
+        if int(text) <= top:
+            return int(text)
+    elif flags:
+        parts = [v for v in text.split(",") if v]
+        if all(v in values for v in parts):
+            return sum(1 << values.index(v) for v in set(parts))
+    elif text in values:
+        return values.index(text)
+    raise GfxError("%s is %r, which the enum %s does not have" % (label, text, enum.get("name")))
+
+
+def _iso_members(o, cls, project, where):
+    """[(member, number)] of an object: the values in the map, and the class's defaults for the rest."""
+    pname, _, enums = project
+    out = []
+    for m in cls.get("members", []):
+        label = "%s: member %r of class %r" % (where, m.get("name"), cls["name"])
+        kind, enum = m.get("type"), m.get("propertyType")
+        set_here = _property(o, m.get("name"))
+        value = m.get("value") if set_here is None else set_here.get("value", "")
+        if enum in enums and kind in ("int", "string"):
+            number = _enum_number(value, enums[enum], label)
+        elif kind == "int":
+            try:
+                number = int(value)
+            except (TypeError, ValueError):
+                raise GfxError("%s is %r, not a whole number" % (label, value))
+        elif kind == "bool":
+            number = int(value if isinstance(value, bool) else _bool(value, label))
+        else:
+            raise GfxError("%s is a %s in %s; only int, bool and enum members are converted" % (label, kind, pname))
+        out.append((m["name"], number))
+    return out
+
+
+class IsoPlace:
+    """An object of the map: its class or "", its numbers and its members."""
+
+    def __init__(self, name, cls, numbers, members):
+        self.name, self.cls, self.numbers, self.members = name, cls, numbers, members
+
+
+def _iso_objects(layer, z, cell, tile_height, project, label):
+    """(the IsoPlace of each object with a name, the number without one)."""
+    found, nameless = [], 0
+    for o in layer.findall("object"):
+        oname = o.get("name", "")
+        where = "%s, object %s %r" % (label, o.get("id", "?"), oname)
+        if o.get("template"):
+            raise GfxError("%s uses a template, which is not converted" % where)
+        try:
+            x, y, w, h, turn = (float(o.get(k, "0")) for k in ("x", "y", "width", "height", "rotation"))
+            # Tiled measures an object along both axes of an isometric map in tile heights.
+            column, row = math.floor(x / tile_height), math.floor(y / tile_height)
+            x0, y0, x1, y1 = (math.floor(v * cell / tile_height + 0.5) for v in (x, y, x + w, y + h))
+        except (ValueError, OverflowError):
+            raise GfxError("%s has a place or size that is not a number" % where)
+        where += " at column %d, row %d" % (column, row)
+        cls = o.get("class") or o.get("type") or ""       # Tiled 1.9 writes class, the others type
+        if cls and project and cls not in project[1]:
+            raise GfxError("%s has class %r, and %s has no such class for objects" % (where, cls, project[0]))
+        if not oname:
+            nameless += 1
+            continue
+        kinds = [c.tag for c in o if c.tag not in ("properties", "point")]
+        if o.get("gid"):
+            kinds.append("tile")
+        if kinds:
+            raise GfxError("%s has the shape %s; only points and rectangles are converted" % (where, kinds[0]))
+        if turn and (w or h):
+            raise GfxError("%s is rotated; only rectangles along the cells are converted" % where)
+        for v, what in ((x0, "x"), (y0, "y"), (x1, "the far x"), (y1, "the far y")):
+            _int16(v, where, what)
+        numbers = (x0, y0, z, x1 - x0, y1 - y0) if w or h else (x0, y0, z)
+        members = _iso_members(o, project[1][cls], project, where) if cls and project else []
+        found.append(IsoPlace(oname, cls, numbers, members))
+    return found, nameless
+
+
+def _iso_header(name, prefix, sizes, objects):
+    defines, owner = [], {}
+
+    def define(key, value, what):
+        if key in owner:
+            raise GfxError("%s: %s and %s both make the name %s" % (name, owner[key], what, key))
+        owner[key] = what
+        defines.append("#define %s %s" % (key, value))
+
+    for k, v in sizes:
+        define("%s_%s" % (prefix, k), v, "the map")
+    for cname, places in objects.items():
+        full = "%s_%s" % (prefix, cname)
+        what = "object %r" % places[0].name
+        defines.append("")
+        define(full + "_COUNT", len(places), what)
+        if len(places) == 1:
+            for k, v in zip(("X", "Y", "Z", "XSIZE", "YSIZE"), places[0].numbers):
+                define("%s_%s" % (full, k), v, what)
+        define(full + "_LIST", ", ".join("{ %s }" % ", ".join(map(str, p.numbers)) for p in places), what)
+        for k, (member, number) in enumerate(places[0].members):
+            key = "%s_%s" % (full, _c_name(member, "%s: %s" % (name, what)))
+            owned = "member %r of %s" % (member, what)
+            if len(places) == 1:
+                define(key, number, owned)
+            define(key + "_LIST", ", ".join(str(p.members[k][1]) for p in places), owned)
+    lines = ["/* Made by sp.py gfx iso3d from %s. Edit that file, not this one. */" % _ascii(name),
+             "#ifndef %s_ISO3D_H" % prefix, "#define %s_ISO3D_H" % prefix, ""]
+    return "\n".join(lines + defines + ["", "#endif", ""]).encode("ascii")
+
+
+def _ascii(text):
+    return text.encode("ascii", "replace").decode("ascii").replace("*/", "")
+
+
+@command("iso3d", "write the blocks of an iso3d map, and a C header, from an isometric .tmx map (XML, CSV tile layers)", [
+    A("tmx", metavar="FILE.tmx", help="isometric .tmx map of a fixed size, with its tile layers in CSV format"),
+    A("--cell", type=_int_range(1, 32767), default=16, metavar="N", help="world units in a cell, along x and y (default 16)"),
+    A("--step", type=_int_range(0, 32767), default=16, metavar="N",
+      help="world units of height between tile layers that have no property z (default 16)"),
+    A("--depth", type=_depth, metavar="DX,DY,DZ",
+      help="sort the blocks from back to front, floors first, by x * DX + y * DY + z * DZ. Write --depth=-1,1,1 when DX is negative"),
+    A("--index", action="store_true", help="group the blocks by cell and write an index of the cells (.idx)"),
+    A("--project", metavar="FILE", help="the .tiled-project file with the classes of the objects"),
+    A("--out", metavar="PREFIX", help="output files PREFIX.blk, PREFIX.h and PREFIX.idx (default: FILE)"),
+])
+def cmd_iso3d(args, out):
+    name, root = read_tmx(args.tmx)
+    if root.get("orientation") != "isometric":
+        raise GfxError("%s: the map's orientation is %s, not isometric" % (name, root.get("orientation")))
+    if root.get("infinite", "0") != "0":
+        raise GfxError("%s: the map is infinite. Only a map of a fixed size is converted" % name)
+    if root.find("group") is not None:
+        raise GfxError("%s: layer group %r: move its layers out of the group" % (name, root.find("group").get("name", "")))
+    columns, rows = xml_int(root, "width", name), xml_int(root, "height", name)
+    tile_height = xml_int(root, "tileheight", name)
+    if columns < 1 or rows < 1 or tile_height < 1:
+        raise GfxError("%s: the map's width, height and tile height must be 1 or more" % name)
+    inputs = [args.tmx]
+    tiles = _iso_tiles(args.tmx, name, root, inputs)
+    first = min(tiles)
+    prefix = _c_name(os.path.splitext(name)[0], name)
+    if prefix[0].isdigit():
+        raise GfxError("%s: the file name starts the names in the header, so it must start with a letter" % name)
+
+    project = None
+    if args.project:
+        project = read_tiled_project(args.project)
+        inputs.append(args.project)
+
+    blocks, objects = [], {}
+    place = nameless = 0
+    for layer in root:
+        if layer.tag not in ("layer", "objectgroup"):
+            continue
+        label = "%s: layer %r" % (name, layer.get("name", ""))
+        z = _iso_z(layer, place, args.step, label)
+        if layer.tag == "objectgroup":
+            found, n = _iso_objects(layer, z, args.cell, tile_height, project, label)
+            nameless += n
+            for p in found:
+                places = objects.setdefault(_c_name(p.name, label), [])
+                places.append(p)
+                if p.name != places[0].name:
+                    raise GfxError("%s: objects %r and %r both make the same names in the header"
+                                   % (label, places[0].name, p.name))
+                if len(p.numbers) != len(places[0].numbers):
+                    raise GfxError("%s: %r is a point in one place and a rectangle in another" % (label, p.name))
+                if p.cls != places[0].cls:
+                    raise GfxError("%s: %r has class %r in one place and %r in another"
+                                   % (label, p.name, places[0].cls, p.cls))
+            continue
+        place += 1
+        p = _property(layer, "floor")
+        floor = ISO_FLOOR if p is not None and _bool(p.get("value"), "%s: property floor" % label) else 0
+        w, h, cells = tmx_cells(name, layer)
+        if (w, h) != (columns, rows):
+            raise GfxError("%s is %dx%d, but the map is %dx%d" % (label, w, h, columns, rows))
+        for k, v in enumerate(cells):
+            gid = v & ~TMX_ANY_FLAG
+            if gid == 0:
+                continue
+            column, row = k % w, k // w
+            where = "%s, cell at column %d, row %d" % (label, column, row)
+            if v & TMX_ANY_FLAG & ~TMX_H:
+                raise GfxError("%s is flipped vertically or rotated; a block can only be flipped horizontally" % where)
+            if gid not in tiles:
+                raise GfxError("%s has tile %d, which is not in a tileset of the map" % (where, gid))
+            if gid - first > 255:
+                raise GfxError("%s uses picture %d; a block holds 0 to 255" % (where, gid - first))
+            blocks.append((_int16(column * args.cell, where, "x"), _int16(row * args.cell, where, "y"), z,
+                           gid - first, floor | (ISO_MIRROR if v & TMX_H else 0)))
+    if not place:
+        raise GfxError("%s has no tile layer" % name)
+    if len(blocks) > ISO_MAX_BLOCKS:
+        raise GfxError("%s has %d blocks; a map holds %d" % (name, len(blocks), ISO_MAX_BLOCKS))
+
+    # Both sorts keep the order of the file for blocks that are equal: layer, row, column.
+    if args.depth:
+        blocks.sort(key=lambda b: (not b[4] & ISO_FLOOR, sum(p * d for p, d in zip(b, args.depth))))
+    index = bytearray()
+    if args.index:
+        def cell(b):
+            return b[1] // args.cell * columns + b[0] // args.cell
+        blocks.sort(key=cell)
+        starts = [0] * (columns * rows + 1)
+        for b in blocks:
+            starts[cell(b) + 1] += 1
+        total = 0
+        for n in starts:
+            total += n
+            index += struct.pack("<H", total)
+
+    if not project and any(p.cls for places in objects.values() for p in places):
+        out.append("note: objects have a class; give --project to check it and to convert its members")
+    if nameless:
+        out.append("note: %d objects have no name; they are not in the header" % nameless)
+    base = args.out or os.path.splitext(args.tmx)[0]
+    paths = [base + ".blk", base + ".h"] + ([base + ".idx"] if args.index else [])
+    check_not_input(paths, inputs)
+    sizes = (("BLOCKS", len(blocks)), ("COLUMNS", columns), ("ROWS", rows), ("CELL", args.cell))
+    header = _iso_header(name, prefix, sizes, objects)
+    write_file(paths[0], b"".join(ISO_BLOCK.pack(*b) for b in blocks), out, "%d blocks of 8 bytes" % len(blocks))
+    write_file(paths[1], header, out, "C header")
+    if args.index:
+        write_file(paths[2], bytes(index), out, "index of %dx%d cells, 2-byte entries, row by row" % (columns, rows))
+
 
 
 # ULA colours: colour number = green 4, red 2, blue 1.

@@ -1,6 +1,6 @@
 # irq
 
-Interrupts and video timing: hardware IM2 with a C handler, saving and restoring the interrupt state, and waits on the video line count.
+Interrupts and video timing: hardware IM2 with a C handler, routines for the line interrupt and the CTC, saving and restoring the interrupt state, and waits on the video line count.
 
 ```c
 #include "irq/irq.h"
@@ -8,7 +8,7 @@ Interrupts and video timing: hardware IM2 with a C handler, saving and restoring
 
 Compile with `-I` pointing at this repo's `src/` folder.
 
-Hardware: NextReg 0xC0 (interrupt control), 0xC4 to 0xC6 (interrupt enables), 0xC8 to 0xCA (interrupt status), 0x1E and 0x1F (active video line), 0x05 (50/60 Hz), 0x03 (display timing), and port 0x243B (NextReg select).
+Hardware: NextReg 0xC0 (interrupt control), 0xC4 to 0xC6 (interrupt enables), 0xC8 to 0xCA (interrupt status), 0x22 and 0x23 (line interrupt), 0x1E and 0x1F (active video line), 0x05 (50/60 Hz), 0x03 (display timing), and port 0x243B (NextReg select).
 
 MMU slots: no function here changes an MMU slot.
 
@@ -16,13 +16,15 @@ Rules for the caller:
 
 - `sp_irq_isr.asm` holds `sp_irq_isr`, `sp_irq_spurious` and the handler pointer. It is assembly in `SECTION code_user` and `bss_user`, so it stays in main memory.
 - The vector table and the C handler must also be in main memory: an interrupt can arrive while any bank is mapped.
-- `sp_irq_im2_on` runs once, at setup. Link `sp_irq_im2_on.c` in main memory or in a bank, as for any other C file.
+- `sp_irq_im2_on` and `sp_irq_vector_set` are setup code. Link them in main memory or in a bank, as for any other C file.
+- A routine given to `sp_irq_vector_set`, and all that it uses, must be in main memory too.
 - The handler runs with interrupts disabled and must not enable them.
 
 Macros and types:
 
 - `SP_FRAME_LINE` (192) is the line `sp_frame_wait` counts: the first line after the 192 ULA pixel rows. The active line count is 0 at ULA pixel row 0 (NextReg 0x64).
 - `typedef void (*sp_irq_handler_t)(void);`
+- `SP_IRQ_LINE` (0) and `SP_IRQ_CTC(n)` (3 + n, for CTC channel `n`, 0 to 7): entries of the vector table, for `sp_irq_vector_set`.
 
 ## sp_irq_im2_on
 
@@ -74,6 +76,91 @@ The routines are assembly. `sp_irq_isr.asm` also holds them in C, commented out,
 **Calls** none. It calls the handler that `sp_irq_im2_on` stores.
 
 **Since** `0.1.0`
+
+## sp_irq_vector_set
+
+```c
+uint8_t sp_irq_vector_set(uint8_t entry, void (*isr)(void));
+```
+
+Gives the line interrupt or a CTC channel an interrupt routine of its own, or takes it away. Call it after `sp_irq_im2_on`, which turns these sources off and sets their entries to `sp_irq_spurious`. `sp_clock_start` ([clock.md](clock.md)) calls `sp_irq_im2_on` too.
+
+It finds the vector table from the I register and NextReg 0xC0. With an `isr`, it sets the entry, clears the status of the source in NextReg 0xC8 or 0xC9, and enables the source in NextReg 0xC4 or 0xC5. With 0, it disables the source and puts `sp_irq_spurious` back. The other sources keep their settings. Interrupts can be on: the function turns them off while it works, and then puts them back as they were.
+
+**Arguments**
+
+- `entry`: `SP_IRQ_LINE` or `SP_IRQ_CTC(n)`.
+- `isr`: the interrupt routine, in main memory, or 0.
+
+**Returns** 0, or 1 when `entry` is neither the line nor a CTC channel. Nothing is changed on 1.
+
+**Changes** the entry, NextReg 0xC4 and 0xC8 for the line or 0xC5 and 0xC9 for a CTC channel, and the NextReg selected at port 0x243B.
+
+**Calls** `sp_irq_save`, `sp_irq_restore`, and `sp_irq_isr` by address. Link `sp_irq_isr.asm` too: it also holds `sp_irq_spurious`.
+
+**Since** `0.5.0`
+
+### The routine
+
+The hardware calls `isr` itself, with no `sp_irq_isr` around it. The routine:
+
+- saves every register that it uses, and puts them back;
+- saves the NextReg number at port 0x243B, and puts it back, if it selects a NextReg there. The instruction `nextreg` does not select one;
+- ends with `ei` and `reti`. In hardware IM2 mode the `reti` ends the interrupt: without it, the interrupts of lower priority stop. The line has the highest priority, then CTC channel 0 and up, then the ULA.
+
+A routine that counts, in C with assembly inside:
+
+```c
+volatile uint8_t count;
+
+void count_isr(void) __naked
+{
+__asm
+    push af
+    push hl
+    ld hl,#_count
+    inc (hl)
+    pop hl
+    pop af
+    ei
+    reti
+__endasm;
+}
+```
+
+A line or CTC interrupt waits while the ULA's handler runs, because that runs with interrupts off. A handler that takes long makes them late.
+
+### The line
+
+The line is a 9-bit number, bits 7:0 in NextReg 0x23 and bit 8 in bit 0 of NextReg 0x22. It counts as `sp_scanline_wait` does, so 192 is the line after the last ULA pixel row. The interrupt comes just before that line, at the right edge of the 256 ULA pixels of the line before it. A line that the video mode does not have gives no interrupt.
+
+NextReg 0x22 also has the enable bits of the line (bit 1) and the ULA (bit 2, 1 = off), the same settings as in NextReg 0xC4. Set the line first and then the routine:
+
+```c
+ZXN_WRITE_REG(REG_LINE_INTERRUPT_VALUE_L, line & 0xFF);
+ZXN_WRITE_REG(REG_LINE_INTERRUPT_CONTROL, line >> 8);   /* ULA on, line off for now */
+sp_irq_vector_set(SP_IRQ_LINE, line_isr);
+```
+
+To move the line later, write NextReg 0x23, and when bit 8 changes write NextReg 0x22 with `RLIC_ENABLE_LINE_INTERRUPT` set.
+
+### The CTC
+
+The program starts the channel at its port (`SP_IO_CTC_0` in `zxn/zxn.h`, and 0x100 more for each channel after it). This one runs from the 28 MHz clock divided by 256 and then by 256, about 427 times a second:
+
+```c
+z80_outp(SP_IO_CTC_0, 0xA7);    /* interrupt on, timer, divide by 256, time constant follows, reset */
+z80_outp(SP_IO_CTC_0, 0);       /* time constant: 0 is 256 */
+sp_irq_vector_set(SP_IRQ_CTC(0), count_isr);
+```
+
+Bit 7 of a channel's control word and its bit in NextReg 0xC5 are one setting. A control word sent after `sp_irq_vector_set` must have bit 7 set, or the interrupt goes off. `sp_irq_vector_set(SP_IRQ_CTC(n), 0)` stops the interrupt, and the channel keeps counting.
+
+The vector table and NextReg 0xC5 have room for 8 channels. The core can have fewer: the Next's `ports.txt` says 4, channels 0 to 3.
+
+### Turning a source off
+
+The hardware keeps a request that came while the source was on and has not run yet, and turning the source off does not clear it. After `sp_irq_vector_set(entry, 0)` such a request runs `sp_irq_spurious`. When a new routine is set before it has run, it runs the new routine once.
 
 ## sp_irq_save
 

@@ -6,7 +6,7 @@ The tutorial [docs/tutorials/05-doodle.md](../../docs/tutorials/05-doodle.md) wa
 
 ![The program with lines and ellipses drawn](screenshot-display.png)
 
-The picture is a snapshot of the program running. The Next draws its pixels twice as tall as wide, so the file is shown here at twice its height. `screenshot.png` is the same snapshot at its original size.
+The picture is a snapshot of the program running, `screenshot-display.png`. `screenshot.png` is the same snapshot as the emulator writes it, 720x288, at half the height.
 
 ## Controls
 

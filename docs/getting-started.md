@@ -201,6 +201,16 @@ Layer 2 is shown above the ULA screen, so the picture covers the NextZXOS screen
 
 The `tracker` folder plays songs on the three AY chips from the frame interrupt, with the program's own sound effects over them. A song is a text file, `.spm`, and `sp.py trk compile` turns it into the data that the player reads. [tracker.md](tracker.md#adding-it-to-a-program) has the steps, and [examples/songs](../examples/songs/README.md) has songs to start from.
 
+## An isometric game
+
+`sp.py new NAME --iso3d` makes a project with a small isometric room and a figure that walks behind its blocks, and `sp.py add --iso3d` adds the same to a project that you have. The room is a map in `art/map/`, which you edit in Tiled or as text. [iso3d.md](iso3d.md) describes the engine.
+
+## Time and controls
+
+The `clock` folder runs the rules of a game at a fixed rate, such as 25 times a second, while the picture moves in every frame. The speed is the same at 50 and 60 Hz. [clock.md](clock.md#the-main-loop) has the main loop.
+
+For controls, `sp_keys_scan` and `sp_keys_map` read keys that are held together, and join them with a joystick: [input.md](input.md#controls-from-keys-and-a-joystick).
+
 ## Speech
 
 The `speech` folder speaks a text while the program runs. The text is written in symbols for sounds, and `sp.py say "Nice shot"` changes English into them. `sp_say_start` takes the symbols, and `sp_say_make` makes the samples, which the program sends to a DAC. [speech.md](speech.md) has the symbols, the bank for the code and the four pages for the tables.

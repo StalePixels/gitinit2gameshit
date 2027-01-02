@@ -1,6 +1,6 @@
 # gfx
 
-`tools/sp_gfx.py` converts PNG and BMP images into ZX Spectrum Next data files: Layer 2 images, sprite patterns, tile definitions and tilemaps, palettes, ULA screens and 1-bit fonts. Each file has the byte layout that the library functions load, or that the hardware reads.
+`tools/sp_gfx.py` converts PNG and BMP images into ZX Spectrum Next data files: Layer 2 images, sprite patterns, tile definitions and tilemaps, palettes, ULA screens, 1-bit fonts, and the blocks of an `iso3d` map. Each file has the byte layout that the library functions load, or that the hardware reads.
 
 It needs Python 3.9 or later and nothing outside Python's standard library. Run it as `sp.py gfx COMMAND ...`, or on its own as `python3 tools/sp_gfx.py COMMAND ...`. Both take the same commands and options.
 
@@ -15,6 +15,7 @@ It needs Python 3.9 or later and nothing outside Python's standard library. Run 
 | `sprites` | Sprite patterns (`.spr`) and their palette (`.nxp`). |
 | `tiles` | Tile definitions (`.nxt`), a tilemap (`.nxm`) and a palette (`.nxp`). |
 | `tilemap` | A tilemap (`.nxm`) from a `.tmx` tile map file. |
+| `iso3d` | The blocks of an `iso3d` map (`.blk`), a C header (`.h`) and an index (`.idx`), from an isometric `.tmx` tile map file. |
 | `scr` | A ULA screen (`.scr`). |
 | `font` | A 1-bit font (`.fnt`). |
 | `reduce` | An 8-bit palette PNG that uses only Next colours. |
@@ -126,6 +127,8 @@ The `layer2` command prints a note when the image uses a palette entry whose col
 | `.spr` | Sprite patterns, 256 bytes (8-bit) or 128 bytes (4-bit) each, with an optional palette first. | `sp_spr_8bpp_pattern_upload(first, size / 256, src)` or `sp_spr_4bpp_pattern_upload(first, size / 128, src)`. With an embedded palette, `src` starts after the palette (512 or 32 bytes). |
 | `.nxt` | Tile definitions, 32 bytes (4-bit) or 8 bytes (text mode) each. | No library function. Copy it to the tile definitions address set with `sp_tmap_setup` (`defs_base`, NextReg 0x6F). Tile `n` is at `32 * n` (4-bit) or `8 * n` (text mode). |
 | `.nxm` | A tilemap, 1 or 2 bytes per entry, row by row. | `sp_tmap_restore(buf)`, when the map is 40x32 or 80x32 and its entry size is the cell size given to `sp_tmap_setup`. Other sizes: copy each row into the map. See [tilemap.md](tilemap.md). |
+| `.blk` | Blocks of `iso3d`, 8 bytes each. | No library function. The program's blocks function gives them to `sp_iso_block`. |
+| `.idx` | The index of a `.blk` file, 2 bytes per entry. | No library function. The program's blocks function reads it. |
 | `.scr` | A ULA screen, 6912 bytes (or 6144 with `--attrs no`). | No library function. Copy it to the ULA screen at 0x4000. |
 | `.fnt` | A 1-bit font, 8 bytes per character. | No library function. It has the text-mode tile layout that `sp_font_rom_copy` writes. Copy it to `defs + 8 * code`, where `code` is the first character's code. |
 | `.png` | An 8-bit palette PNG from `reduce`. | The other commands read it as a palette image. |
@@ -305,6 +308,127 @@ To make the tile definitions for the map, convert the tile set image with `sp.py
 sp.py gfx tilemap level1.tmx --out build/level1.nxm
 ```
 
+## sp.py gfx iso3d
+
+```
+sp.py gfx iso3d FILE.tmx [--cell N] [--step N] [--depth DX,DY,DZ] [--index] [--project FILE] [--out PREFIX]
+```
+
+Converts an isometric `.tmx` tile map into the blocks that the `iso3d` folder draws, and a C header with the sizes and places of the map. The map is text, so it can be edited in Tiled or in a plain editor, and the files that the command writes are build output.
+
+The map must be isometric and have a fixed size, with its tile layers in CSV form and outside layer groups. The tilesets are in the map, or in `.tsx` files that it names.
+
+| Option | Meaning |
+|---|---|
+| `--cell N` | World units in a cell, along x and along y. Default 16. |
+| `--step N` | World units of height between tile layers that have no property `z`. Default 16. |
+| `--depth DX,DY,DZ` | Sort the blocks from back to front. Give `dx`, `dy` and `dz` of the program's `sp_iso_view_t`. When DX is negative, write `--depth=-1,1,1`. |
+| `--index` | Group the blocks by cell, and write `PREFIX.idx`. |
+| `--project FILE` | The `.tiled-project` file with the classes of the objects. |
+| `--out PREFIX` | Write `PREFIX.blk`, `PREFIX.h` and `PREFIX.idx`. Default: the name of the map without `.tmx`. |
+
+```
+sp.py gfx iso3d art/map/world.tmx --project art/map/game.tiled-project --depth 1,1,1 --out build/map/world
+```
+
+### Tile layers
+
+A tile layer is one height of the world. Each cell with a tile makes a block:
+
+- x is the column times `--cell`, and y is the row times `--cell`.
+- z is the layer's property `z`, a whole number. A layer without it gets `--step` times the number of tile layers below it.
+- pic is the cell value minus the lowest `firstgid` of the map: tile 0 of the first tileset is picture 0. It is at most 255. With more than one tileset, the order of their `firstgid` must be the order of your table of pictures.
+- A tile that is flipped horizontally gets `SP_ISO_MIRROR`. Any other flip or rotation stops the command.
+- The blocks of a layer with the property `floor`, a bool that is true, get `SP_ISO_FLOOR`.
+
+Hidden layers are converted too.
+
+### Sizes and heights
+
+The height of a block comes from `z` only. With these values in the file, the picture of the map in an editor agrees with the engine's:
+
+| In the `.tmx` file | Value |
+|---|---|
+| `tilewidth` of the map | `2 * ((cell * xx) >> shift)` |
+| `tileheight` of the map | `2 * ((cell * yx) >> shift)` |
+| `offsety` of a layer | `-((z * yz) >> shift)` |
+
+The names are those of `sp_iso_view_t`, for a view where `xy` is `-xx` and `yy` is `yx`. With cells of 16 units and the view 2, -2, 1, 1, 2, shift 1, the tiles are 32x16 and the offset is `-z`.
+
+The bottom left corner of a tile's picture is at the bottom left corner of its cell. So for a picture of `h` rows, `left` in `sp_iso_pic_t` is minus half the `tilewidth`, and `up` is the `tileheight` minus `h`.
+
+### Objects
+
+An object with a name makes names in the header. Only points and rectangles along the cells are converted; any other shape stops the command. z is that of the object layer, by the same rule as for a tile layer. The numbers are in world units, rounded to the nearest. An object without a name is left out, and the command prints a note.
+
+Several objects with the same name make a list. They must be all points or all rectangles, with the same class.
+
+With `--project`, an object with a class that the project does not have for objects stops the command. Each member of the class that is an int, a bool or an enum makes a name too. Its value is that of the object, or the default in the project. Any other type of member stops the command. An enum gives the place of the value in its list, from 0. An enum of flags gives the sum of the bits, 1 for the first value. Properties of an object that its class does not have are not converted. Without `--project`, classes are not used.
+
+### The header
+
+The names start with the name of the map file, in capitals, with `_` for each run of other characters than letters and digits. `world.tmx` with an object `hero` of a class with the member `speed` gives:
+
+| Name | Value |
+|---|---|
+| `WORLD_BLOCKS` | The number of blocks. |
+| `WORLD_COLUMNS`, `WORLD_ROWS` | The size of the map in cells. |
+| `WORLD_CELL` | `--cell`. |
+| `WORLD_HERO_COUNT` | The number of objects called `hero`. |
+| `WORLD_HERO_X`, `_Y`, `_Z` | The place. Only when there is one `hero`. |
+| `WORLD_HERO_XSIZE`, `_YSIZE` | The size of a rectangle. Only when there is one `hero`. |
+| `WORLD_HERO_LIST` | `{ x, y, z }` or `{ x, y, z, xsize, ysize }` for each `hero`, with commas between. |
+| `WORLD_HERO_SPEED` | The member. Only when there is one `hero`. |
+| `WORLD_HERO_SPEED_LIST` | The member for each `hero`, in the order of `WORLD_HERO_LIST`. |
+
+```c
+static const int16_t guards[WORLD_GUARD_COUNT][3] = { WORLD_GUARD_LIST };
+static const uint8_t guard_speeds[WORLD_GUARD_COUNT] = { WORLD_GUARD_SPEED_LIST };
+```
+
+### Blocks (`.blk`)
+
+Each block is an `sp_iso_block_t`, 8 bytes, with the low byte of each word first:
+
+| Bytes | Field |
+|---|---|
+| 0, 1 | x |
+| 2, 3 | y |
+| 4, 5 | z |
+| 6 | pic |
+| 7 | flags |
+
+There are at most 65535 blocks. An 8K page holds 1024, and no block crosses from one page to the next: block `n` is at byte `(n & 1023) * 8` of page `n >> 10`.
+
+Without `--depth`, the blocks are in the order of the layers, and by row and column in each. With it, the floor blocks come first, then the others with the smallest depth first. Blocks of the same depth stay in the order of the layers.
+
+### Index (`.idx`)
+
+With `--index`, the blocks are grouped by cell: row by row, and by column in each row. In a cell they have the order above. The index has a 2-byte entry for each cell, low byte first, with the number of the cell's first block, and one more entry at the end with the number of blocks. So the blocks of a cell go from its entry up to the next entry, and the cells of a row that are side by side have their blocks side by side:
+
+```c
+/* the blocks of columns c0 to c1 of a row, with the .idx and the .blk file each in one page */
+const uint16_t *cell = index + row * WORLD_COLUMNS;
+const sp_iso_block_t *b = blocks + cell[c0], *end = blocks + cell[c1 + 1];
+while (b != end)
+    sp_iso_block(b++);
+```
+
+An 8K page holds 4096 entries. In a larger index, an entry and the next one can be in different pages.
+
+### In a Makefile
+
+One run writes all the files, so the rule is a pattern rule with all of them as targets. The map's `.tsx` files and the project file are prerequisites too:
+
+```make
+MAP_DIR := $(BUILD_DIR)/map
+
+$(MAP_DIR)/%.blk $(MAP_DIR)/%.h $(MAP_DIR)/%.idx: art/map/%.tmx art/map/blocks.tsx art/map/$(NAME).tiled-project
+	$(Q)mkdir -p $(MAP_DIR)
+	$(SAY) "  MAP   $<"
+	$(Q)$(SP_PY) gfx iso3d $< --project art/map/$(NAME).tiled-project --depth 1,1,1 --index --out $(MAP_DIR)/$* >/dev/null
+```
+
 ## sp.py gfx scr
 
 ```
@@ -423,11 +547,17 @@ Every error is one line on standard error, `sp.py gfx: error: ...` (`sp_gfx.py: 
 | `more than 511` | More tiles than a tilemap can number. |
 | `has 3 colours` (or more) | A ULA cell with more than two colours. The message gives the cell and its colours. |
 | `the layer data is not CSV` | The `.tmx` file stores its layer in another form. |
+| `not isometric`, `is infinite`, `layer group` | `iso3d` cannot convert this kind of map. |
+| `is flipped vertically or rotated` | A block can only be flipped horizontally. |
+| `is not in a tileset of the map` | A cell has a tile number that no tileset of the map has. |
+| `has no such class for objects` | The object's class is not in the `--project` file, or the project does not let objects use it. |
+| `only int, bool and enum members` | The object's class has a member of another type. |
+| `both make the name` | Two objects or members give the same name in the header. Rename one. |
 | `cannot write` | The output file cannot be written, for example because its folder does not exist. |
 
 ## Tests
 
-`tools/tests/test_sp_gfx.py` checks every output format byte by byte, with small images that the test builds itself. Run it in the `tools` folder:
+`tools/tests/test_sp_gfx.py` checks every output format byte by byte, with small images that the test builds itself. `tools/tests/test_sp_gfx_iso3d.py` does the same for `iso3d`, with small maps. Run them in the `tools` folder:
 
 ```
 python3 -m unittest
