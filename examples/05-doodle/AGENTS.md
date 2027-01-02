@@ -39,6 +39,8 @@ the framework at `../..` (the `sp_` functions).
   the framework's `tracker` folder (`docs/tracker.md`).
 - `sp.py say "TEXT"` changes English into the symbols that the framework's
   `speech` folder speaks (`docs/speech.md`).
+- `sp.py add --iso3d` adds the isometric engine and a small start for it
+  (`docs/iso3d.md`).
 
 Your own `.c` files go in the `.lst` of the bank, or of main memory, where they
 belong. Code in a bank runs at 0xC000; call it from main memory with `sp_far16`

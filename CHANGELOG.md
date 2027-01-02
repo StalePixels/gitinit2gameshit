@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 - WIP
+## 0.5.0 - 20270102
 
 - New folder `iso3d`: an isometric view for games. Blocks are on Layer 2, in a fixed scene or one that scrolls over a map, and things that move are hardware sprites that go behind the blocks in front of them. The program has the world and the rules ([docs/iso3d.md](docs/iso3d.md)).
 - `sp.py new NAME --iso3d` makes a project with a small isometric room, and `--iso3d --scroll` one with a map that scrolls. `sp.py add --iso3d` adds the engine and the same start to a project that exists. Both write a Tiled project with the map ([docs/tools.md](docs/tools.md#sppy-add)).
@@ -18,6 +18,7 @@
 - A bank can have rules of its own in `src/NAME/NAME.mk`, which `banks.mk` includes ([docs/tools.md](docs/tools.md#what-banksmk-holds)).
 - `sp_u16_digits`, `sp_bcd_add` and `sp_bcd_digits`: numbers as digits with no division, and scores in packed BCD ([docs/text.md](docs/text.md#sp_u16_digits)).
 - `sp_upgrade.py` has a 0.5.0 step: it adds `sp.py add --iso3d` to a project's `AGENTS.md`. No project has to change for this version ([docs/tools.md](docs/tools.md#the-steps)).
+- The examples are at the framework's version. The programs of the earlier ones are the same.
 
 ## 0.4.0 - 20261230
 
