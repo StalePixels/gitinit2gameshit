@@ -10,6 +10,12 @@ Compile with `-I` pointing at this repo's `src/` folder.
 
 Hardware: the MMU registers, NextReg 0x50 to 0x57. Page 255 in MMU0 or MMU1 shows the ROM. Allocation, in a dot command only, goes through NextZXOS (IDE_BANK) with z88dk's `esx_ide_bank_*` calls. `sp_page_total` makes the IDE_BANK call itself, through the esxDOS hook M_P3DOS.
 
+## When in doubt, bank it up
+
+Main memory is the smallest memory of the machine, and the first to run out. If you are not sure where something goes, put it in a bank or a page of its own. A program that is short of main memory must move code later, when it is harder. A program with too many banks has lost nothing: a 2 MB Next has 224 pages of 8K, and mapping one takes one NextReg write.
+
+Keep in main memory what the interrupt handler uses, what code in many banks reads, and the helpers that change banks. Everything else can be banked: code that runs now and then, tables, letters, pictures, maps, sounds and the state of the game.
+
 ## RAM in a NEX
 
 A NEX owns all the RAM. It does not get memory from NextZXOS: it plans its own pages. Its code and data are in the 16K banks that the NEX loads: main memory (banks 5, 2 and 0) and the bank of every CODE bank, CODE page and data bank in its `banks.mk`. Every other page of the RAM fitted is the program's to use as it likes, and the program keeps those uses out of its own banks. Some of it holds NextZXOS data, which a NextZXOS call needs ([Memory that NextZXOS uses](#memory-that-nextzxos-uses)). `sp_page_alloc`, `sp_page_free` and `sp_page_run_reserve` are for dot commands only: in a NEX build they stop the build with `#error`.
